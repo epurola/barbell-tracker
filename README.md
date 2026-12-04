@@ -33,11 +33,11 @@ Embedded C++17 / PlatformIO firmware for an ESP32-S3 athletic performance tracke
 ## Dual UI & Workflow
 
 1. **On-Device 1.47" Touchscreen:**
-   - Swipe (or press `USR2`) through the 5 training modes + **Settings** card (Wi-Fi toggle + **SLEEP** button).
+   - Swipe (or press `USR2`) through the 5 training modes + **Settings** card (Wi-Fi toggle).
    - Tap **START** (or press `USR1`) → 1-second stationary calibration (`HOLD STILL`) → backlight automatically turns **OFF** during recording to save ~40 mA and eliminate SPI/I2C traffic.
    - Press **`USR1`** when the set/run is finished → backlight turns back on with the full set summary.
    - Tap **NEXT SET** to run Set 2+ immediately without recalibrating.
-   - Tap **SLEEP** on the Settings card to power down Wi-Fi, LCD backlight, and LSM6DS3 (~3 µA) into Deep Sleep; press **`USR1`** to wake.
+   - Use the onboard hardware slide switch on the XIAO 1.47" board for a true 0 µA battery cutoff between workouts.
 
 2. **Toggleable Phone Web UI (`http://vbt.local`):**
    - Wi-Fi is **OFF by default** at boot for maximum battery life.
