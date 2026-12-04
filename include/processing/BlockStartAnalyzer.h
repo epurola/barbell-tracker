@@ -17,7 +17,7 @@ namespace vbt::processing
             FirstStepsAerial
         };
 
-        static constexpr uint32_t TARGET_BLOCK_STEPS = 4;
+        static constexpr uint32_t TARGET_BLOCK_STEPS = vbt::BlockStartMetrics::MAX_BLOCK_STEPS;
 
         static constexpr float BLOCK_CLEARANCE_ACCEL_MPS2 = 4.0f;
         static constexpr float STEP_TOUCHDOWN_ACCEL_MPS2 = 8.0f;

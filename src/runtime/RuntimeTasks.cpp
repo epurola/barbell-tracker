@@ -278,6 +278,11 @@ namespace
                 {
                     const bool stationary = vbt::hasStatus(kinematics.status, vbt::SampleStatus::Stationary);
                     traceLogger().record(kinematics, pipeline.activePhaseCode(), stationary, activity.completed);
+                    if (activity.completed &&
+                        (activity.mode == vbt::ActivityMode::SprintContact || activity.mode == vbt::ActivityMode::BlockStart))
+                    {
+                        traceLogger().freeze();
+                    }
                     effortInProgress.store(activity.effort_in_progress, std::memory_order_relaxed);
                     if (activity.completed) publishActivityResult(activity);
                 }

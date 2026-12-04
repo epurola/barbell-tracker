@@ -39,7 +39,12 @@ namespace vbt::imu
         if(!readRegister(REG_WHO_AM_I, identity)) return false;
 
         whoAmI_ = identity;
-        if(whoAmI_ != EXPECTED_WHO_AM_I) return false;
+        if (whoAmI_ != WHO_AM_I_LSM6DS3 &&
+            whoAmI_ != WHO_AM_I_LSM6DS3TR_C &&
+            whoAmI_ != WHO_AM_I_LSM6DSO)
+        {
+            return false;
+        }
 
         // Enable block-data update and register auto-increment
         if(!writeRegister(REG_CTLR3_C, 0x44)) return false;

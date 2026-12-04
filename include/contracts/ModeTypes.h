@@ -85,10 +85,12 @@ namespace vbt
 
     struct BlockStartMetrics
     {
+        static constexpr uint32_t MAX_BLOCK_STEPS = 8;
+
         uint32_t step_count{0};
         uint64_t start_timestamp_us{0};
-        float step_contact_time_ms[4]{0.0f, 0.0f, 0.0f, 0.0f};
-        float step_pitch_deg[4]{0.0f, 0.0f, 0.0f, 0.0f};
+        float step_contact_time_ms[MAX_BLOCK_STEPS]{};
+        float step_pitch_deg[MAX_BLOCK_STEPS]{};
         float set_pitch_deg{0.0f};
         float peak_drive_accel_mps2{0.0f};
         bool valid{false};

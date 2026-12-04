@@ -220,7 +220,9 @@ namespace
 
                     JsonArray gct = b["gct"].to<JsonArray>();
                     JsonArray ang = b["ang"].to<JsonArray>();
-                    const uint32_t stepCount = res.block_start.step_count < 4 ? res.block_start.step_count : 4;
+                    const uint32_t stepCount = res.block_start.step_count < vbt::BlockStartMetrics::MAX_BLOCK_STEPS
+                        ? res.block_start.step_count
+                        : vbt::BlockStartMetrics::MAX_BLOCK_STEPS;
                     for (uint32_t i = 0; i < stepCount; ++i)
                     {
                         gct.add(res.block_start.step_contact_time_ms[i]);
@@ -258,8 +260,13 @@ namespace vbt::ui
     {
         if (running_) return;
 
+        WiFi.persistent(false);
+        WiFi.mode(WIFI_OFF);
+        delay(50);
         WiFi.mode(vbt::runtime::gateReceiver().isRunning() ? WIFI_AP_STA : WIFI_AP);
-        WiFi.softAP(AP_SSID, AP_PASS, vbt::runtime::GateReceiver::WIFI_CHANNEL);
+        delay(50);
+        const bool apOk = WiFi.softAP(AP_SSID, AP_PASS, vbt::runtime::GateReceiver::WIFI_CHANNEL, 0, 4);
+        WiFi.setTxPower(WIFI_POWER_15dBm);
         MDNS.begin(MDNS_HOST);
         MDNS.addService("http", "tcp", 80);
 
@@ -271,7 +278,12 @@ namespace vbt::ui
         server.begin();
         running_ = true;
 
-        VBT_LOGF("[WIFI] AP Ready! SSID: %s  Pass: %s  URL: http://%s.local (http://%s)\n", AP_SSID, AP_PASS, MDNS_HOST, WiFi.softAPIP().toString().c_str());
+        VBT_LOGF("[WIFI] softAP=%d mode=%d tx=%d MAC=%s IP=%s\n",
+            apOk ? 1 : 0,
+            static_cast<int>(WiFi.getMode()),
+            static_cast<int>(WiFi.getTxPower()),
+            WiFi.softAPmacAddress().c_str(),
+            WiFi.softAPIP().toString().c_str());
     }
 
     void HeadlessWebUi::end()

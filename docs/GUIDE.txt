@@ -1,0 +1,117 @@
+VBT & SPRINT TRACKER - QUICK GUIDE
+==================================
+What each stat means + what to look for on the /trace graph.
+
+
+THE 3 GRAPH SIGNALS (/trace)
+----------------------------
+• az (m/s2): Vertical acceleration (gravity removed).
+  + = pushing up / landing impact, -9.8 = pure freefall.
+  Use for: Jump, Hurdle Hops, Sprint, Block Start.
+• vz (m/s): Vertical speed (+ = moving up, - = moving down).
+  Use for: Barbell VBT.
+• pz (cm): Vertical height change.
+  Use for: Checking Barbell ROM.
+• Gray bar at bottom: Sensor detected "Stationary" (resets drift).
+• Colored dots on curve: Exact moment the mode switched phases.
+
+
+1. BARBELL VBT (Mount: Barbell / Collar)
+----------------------------------------
+Stats:
+• Best Mean Vel (m/s): Fastest average lifting speed in the set.
+  (~1.0+ = speed/power, ~0.5-0.75 = strength, <0.4 = near max)
+• Set Avg (m/s): Average lifting speed across all reps.
+• Vel Loss (%): Speed drop from best rep to last rep.
+  (10-15% = explosive/low fatigue, 20%+ = hypertrophy/high fatigue)
+• Peak Vel (m/s): Top instant upward speed (great for jump squats/pulls).
+• Peak Accel (m/s2): Explosion right out of the bottom.
+• Last ROM (cm): Distance the bar moved vertically (min 10 cm).
+• Conc / Ecc Time (ms): Lifting time vs lowering time.
+
+Graph (look at vz):
+• Clean rep: Smooth dip below 0 (yellow Eccentric), crosses 0 at the
+  bottom, rises smoothly above 0 (green Concentric), and returns to
+  0.00 with the gray Stationary bar between reps.
+• Watch out: If vz drifts between reps, pause still for 0.3s at the top.
+
+
+2. STANDING JUMP / CMJ (Mount: Lower Back / Waist)
+--------------------------------------------------
+Stats:
+• Best / Avg Height (cm): Jump height from flight time.
+  Great CNS readiness check (5-10% drop = fatigued).
+• Flight Time (ms): Time in the air (500ms = 31cm, 600ms = 44cm, 700ms = 60cm).
+• Takeoff Vel (m/s): Upward speed leaving the floor.
+• Peak Vel (m/s): Highest upward speed during push-off.
+• J1-J6 (% Best): Spots drop-off across reps (yellow if under 90%).
+
+Graph (look at az):
+• Clean jump: Flat 0 with Stationary bar -> small dip -> tall positive
+  push spike (yellow Propulsion) -> sharp drop to a flat shelf near
+  -9.8 m/s2 (blue Flight) -> huge landing spike (+30 to +70 m/s2).
+• Watch out: If it says 0 JUMPS, stand still ~0.3s before jumping.
+  If the -9.8 flight shelf looks wavy, tighten the strap.
+
+
+3. HURDLE HOPS (Mount: Lower Back / Waist)
+------------------------------------------
+Stats:
+• Best / Mean RSI: Jump Height (m) / Ground Contact Time (s).
+  Measures how bouncy/stiff your legs & Achilles are.
+  (<1.5 = fatigued/slow, 1.5-2.0 = solid, 2.0-2.5 = strong, 2.5-3.0+ = elite)
+• Min / Mean GCT (ms): Shortest & average ground contact time.
+  (Good plyo hops are usually 140-200 ms)
+• Last Height (cm) & Flight (ms): Airtime over the last hurdle.
+• H1-H10 Table: Per-hop GCT and RSI to see where stiffness fades.
+
+Graph (look at az):
+• Clean hops: Repeating tall narrow green spikes (+30 to +65 m/s2,
+  120-220 ms wide) separated by clean flat -9.8 m/s2 blue troughs.
+• Watch out: Wide (>250 ms) or double-bumped green peaks mean you're
+  sinking at the knees instead of rebounding stiffly.
+
+
+4. SPRINT CONTACT + GATES (Mount: Lower Back / GPS Vest)
+--------------------------------------------------------
+Stats:
+• Mean / Min GCT (ms): Average & fastest ground contact time.
+  (Elite top speed: 85-105 ms, trained sprinters: 105-130 ms)
+• Mean Flight (ms): Average airtime between steps.
+• Step Freq (Hz): Steps per second (typically 4.0-4.8 Hz at top speed).
+• Asymmetry (%): Difference between odd vs even steps.
+  (<5% = balanced, >5% = left/right imbalance or curve lean)
+• Contact Drift (ms): 2nd half GCT minus 1st half GCT.
+  (+ value = contacts slowing down from fatigue late in the run)
+• Gate Splits (s): Wireless laser gate times (Split 1, 2, Total).
+
+Graph (look at az):
+• Clean sprint: Evenly spaced sharp green spikes (+30 to +65 m/s2,
+  90-140 ms wide) with clean blue valleys (-6 to -10 m/s2).
+• Watch out: Deep negative spikes (-15 to -25 m/s2) right after a
+  landing peak mean strap bounce (tighten strap). Flat cut-off tops at
+  +78 m/s2 mean the sensor hit its 8g ceiling.
+
+
+5. BLOCK START + GATES (Mount: Lower Back / GPS Vest)
+-----------------------------------------------------
+Stats:
+• 0 -> Gate 1 / 0 -> Finish (s): Time from exact first body movement
+  to each laser gate (true 0-10m / 0-30m with no touch-pad needed!).
+• Peak Drive (m/s2): Biggest 3D acceleration burst out of the blocks
+  (~10-20+ m/s2 = 1.0-2.0+ G).
+• Set Angle (deg): Projection angle of your initial burst (0 = flat, 90 = up).
+• S1-S8 GCT (ms): Ground contact time of your first 8 steps (~0-13m).
+  Should drop smoothly (e.g. 195 -> 165 -> 145 -> 130 -> 115 ms).
+• S1-S8 Drive Angle (deg): Angle of net force production per step.
+  Aim for ~25-45 deg on S1-S2, rising gradually through S8.
+  Too high (>60 deg) = popping upright too early.
+  Too low (<15 deg) = stumbling / over-leaning forward.
+
+Graph (look at az):
+• Clean start: Flat 0 with Stationary bar -> yellow Set (0.3s still) ->
+  green Stance on first explosion -> 8 clean green/blue cycles (S1-S8)
+  getting slightly narrower each step, then auto-freezes /trace so
+  walking back never overwrites your run.
+• Watch out: If it says NO START, hold still in SET for 0.3s after
+  calibration so the yellow Set band appears.

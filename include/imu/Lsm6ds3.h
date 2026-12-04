@@ -13,7 +13,9 @@ namespace vbt::imu
     {
         public:
             static constexpr uint8_t DEFAULT_ADDRESS = 0x6A;
-            static constexpr uint8_t EXPECTED_WHO_AM_I = 0x69;
+            static constexpr uint8_t WHO_AM_I_LSM6DS3     = 0x69;
+            static constexpr uint8_t WHO_AM_I_LSM6DS3TR_C = 0x6A;
+            static constexpr uint8_t WHO_AM_I_LSM6DSO     = 0x6C;
 
             explicit Lsm6ds3(uint8_t address = DEFAULT_ADDRESS) : address_(address) {}
 

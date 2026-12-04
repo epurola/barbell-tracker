@@ -12,9 +12,11 @@ Embedded C++17 / PlatformIO firmware for an ESP32-S3 athletic performance tracke
 | :--- | :--- | :--- | :--- |
 | **Barbell VBT** | Barbell / Smith Machine | Best & Set Mean Velocity (`m/s`), Peak Velocity, Velocity Loss (`%`), Peak Reversal Accel (`m/s²`), ROM (`cm`), Conc/Ecc Time, up to 10 reps/set | Ready |
 | **Standing Jump (CMJ)** | Lower Back / Waist | Jump Height (`cm`) via flight time, Best & Mean Height, Flight Time (`ms`), Takeoff & Peak Velocity, up to 6 jumps/set | Ready |
-| **Sprint Contact** | Lower Back (Sacrum) | Mean & Min Ground Contact Time (`ms`), Mean Flight Time (`ms`), Step Frequency (`Hz`), Odd/Even Asymmetry (`%`), Contact Drift (`ms`), Step Count | Ready |
-| **Hurdle Hops** | Lower Back / Waist | Ground Contact Time (`ms`), Rebound Jump Height (`cm`), Reactive Strength Index (RSI) | Skeleton |
-| **Block Start** | Lower Back / Waist | First 4 Steps GCT (`ms`), Torso Drive Angle (`deg`), Peak Drive Acceleration | Skeleton |
+| **Hurdle Hops** | Lower Back / Waist | Best & Mean RSI (`m/s`), Min & Mean GCT (`ms`), Rebound Height (`cm`), Flight Time (`ms`), per-hop table (`H1–H10`) | Ready |
+| **Sprint Contact** | Lower Back / GPS Vest | Mean & Min GCT (`ms`), Mean Flight (`ms`), Step Frequency (`Hz`), Asymmetry (`%`), Contact Drift (`ms`), + **ESP-NOW Gate Splits** | Ready |
+| **Block Start** | Lower Back / GPS Vest | **Movement-triggered `0 → Gate 1` / `0 → Finish` splits**, Peak Drive (`m/s²`), Set Angle (`°`), First 8 Steps GCT (`ms`) & Drive Angle (`°`) | Ready |
+
+> **Athlete & Graph Guide:** See [docs/METRICS_AND_GRAPHS.md](docs/METRICS_AND_GRAPHS.md) for a plain-English breakdown of every stat and what to look for on the `/trace` waveform chart in each mode.
 
 ---
 
@@ -31,10 +33,11 @@ Embedded C++17 / PlatformIO firmware for an ESP32-S3 athletic performance tracke
 ## Dual UI & Workflow
 
 1. **On-Device 1.47" Touchscreen:**
-   - Swipe (or press `USR2`) through the 5 training modes + **Settings** card.
+   - Swipe (or press `USR2`) through the 5 training modes + **Settings** card (Wi-Fi toggle + **SLEEP** button).
    - Tap **START** (or press `USR1`) → 1-second stationary calibration (`HOLD STILL`) → backlight automatically turns **OFF** during recording to save ~40 mA and eliminate SPI/I2C traffic.
    - Press **`USR1`** when the set/run is finished → backlight turns back on with the full set summary.
    - Tap **NEXT SET** to run Set 2+ immediately without recalibrating.
+   - Tap **SLEEP** on the Settings card to power down Wi-Fi, LCD backlight, and LSM6DS3 (~3 µA) into Deep Sleep; press **`USR1`** to wake.
 
 2. **Toggleable Phone Web UI (`http://vbt.local`):**
    - Wi-Fi is **OFF by default** at boot for maximum battery life.

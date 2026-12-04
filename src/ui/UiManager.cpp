@@ -55,7 +55,7 @@ namespace
             case vbt::ActivityMode::StandingJump:  return "CNS Readiness CMJ";
             case vbt::ActivityMode::HurdleContact: return "Plyo GCT & RSI";
             case vbt::ActivityMode::SprintContact: return "GCT, Freq & Asymmetry";
-            case vbt::ActivityMode::BlockStart:    return "First 4 Steps GCT";
+            case vbt::ActivityMode::BlockStart:    return "First 8 Steps GCT";
             default:                               return "";
         }
     }
@@ -397,7 +397,7 @@ namespace vbt::ui
         display.drawRoundRect(14, 194, SCREEN_W - 28, 50, 10, btnBorder);
         display.setTextColor(COLOR_TEXT, btnBg);
         display.setTextSize(2);
-        display.drawCentreString(wifiOn ? "WIFI OFF" : "WIFI ON", SCREEN_W / 2, 204, 1);
+        display.drawCentreString(wifiOn ? "TURN OFF" : "TURN ON", SCREEN_W / 2, 204, 1);
         display.setTextSize(1);
         display.drawCentreString("TAP OR USR1", SCREEN_W / 2, 228, 1);
 
@@ -791,35 +791,23 @@ namespace vbt::ui
             display.drawCentreString(buf, SCREEN_W / 2, 92, 1);
         }
 
-        // First 4 steps breakdown (2x2 mini-cards: S1..S4)
-        const uint32_t steps = result.block_start.step_count < 4 ? result.block_start.step_count : 4;
-        for (uint32_t i = 0; i < 4; ++i)
+        // First 8 steps breakdown (2 columns x 4 rows: S1..S8)
+        const uint32_t steps = result.block_start.step_count < BlockStartMetrics::MAX_BLOCK_STEPS
+            ? result.block_start.step_count
+            : BlockStartMetrics::MAX_BLOCK_STEPS;
+        display.setTextSize(1);
+        for (uint32_t i = 0; i < steps; ++i)
         {
-            const int16_t x = (i % 2 == 0) ? 8 : 89;
-            const int16_t y = (i < 2) ? 120 : 190;
-            const int16_t cx = x + 37;
-            display.fillRoundRect(x, y, 75, 62, 6, COLOR_CARD);
-            display.setTextColor(COLOR_MUTED, COLOR_CARD);
-            display.setTextSize(1);
-            snprintf(buf, sizeof(buf), "STEP %lu", static_cast<unsigned long>(i + 1));
-            display.drawCentreString(buf, cx, y + 7, 1);
-            if (i < steps)
-            {
-                display.setTextColor(COLOR_TEXT, COLOR_CARD);
-                display.setTextSize(2);
-                snprintf(buf, sizeof(buf), "%.0f", result.block_start.step_contact_time_ms[i]);
-                display.drawCentreString(buf, cx, y + 23, 1);
-                display.setTextColor(COLOR_ACCENT, COLOR_CARD);
-                display.setTextSize(1);
-                snprintf(buf, sizeof(buf), "ms / %.0fd", result.block_start.step_pitch_deg[i]);
-                display.drawCentreString(buf, cx, y + 46, 1);
-            }
-            else
-            {
-                display.setTextColor(COLOR_MUTED, COLOR_CARD);
-                display.setTextSize(2);
-                display.drawCentreString("--", cx, y + 26, 1);
-            }
+            const int16_t col = (i % 2 == 0) ? 10 : 90;
+            const int16_t row = 122 + static_cast<int16_t>(i / 2) * 32;
+            display.setTextColor(COLOR_ACCENT, COLOR_BG);
+            snprintf(buf, sizeof(buf), "S%lu:", static_cast<unsigned long>(i + 1));
+            display.drawString(buf, col, row);
+            display.setTextColor(COLOR_TEXT, COLOR_BG);
+            snprintf(buf, sizeof(buf), "%.0fms %.0fd",
+                result.block_start.step_contact_time_ms[i],
+                result.block_start.step_pitch_deg[i]);
+            display.drawString(buf, col + 20, row);
         }
     }
 }
