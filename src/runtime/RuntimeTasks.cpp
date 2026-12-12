@@ -286,7 +286,9 @@ namespace
                 {
                     const bool stationary = vbt::hasStatus(kinematics.status, vbt::SampleStatus::Stationary);
                     traceLogger().record(kinematics, pipeline.activePhaseCode(), stationary, activity.completed);
-                    if (activity.completed && activity.mode == vbt::ActivityMode::BlockStart)
+                    if (activity.completed &&
+                        (activity.mode == vbt::ActivityMode::BlockStart ||
+                         activity.mode == vbt::ActivityMode::SprintContact))
                     {
                         traceLogger().freeze();
                     }

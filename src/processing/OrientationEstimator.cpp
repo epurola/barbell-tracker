@@ -34,6 +34,7 @@ namespace vbt::processing
     {
         initialized_ = false;
         previousTimestampUs_ = 0;
+        calmHoldSamples_ = 0;
         orientation_ = {};
     }
 
@@ -86,6 +87,7 @@ namespace vbt::processing
         {
             orientation_ = initializeFromGravity(input.accelerometer_mps2);
             previousTimestampUs_ = input.timestamp_us;
+            calmHoldSamples_ = 0;
             initialized_ = true;
         }
         else
@@ -98,19 +100,29 @@ namespace vbt::processing
             if (intervalUs > MAX_SAMPLE_INTERVAL_US)
             {
                 orientation_ = initializeFromGravity(input.accelerometer_mps2);
+                calmHoldSamples_ = 0;
             }
             else
             {
                 const float dt = static_cast<float>(intervalUs) / 1000000.0f;
                 Vector3 correctedGyro = input.gyroscope_radps;
 
-                // Apply accelerometer roll/pitch correction only when total
-                // acceleration magnitude is close to 1g AND angular rate is low
-                // (prevents high-G sprint/block-start transitions from tilting gravity).
+                // Require sustained calm (50 ms at ~1g and low angular rate) before
+                // applying fast re-leveling so brief mid-stride 1g crossings do not tilt gravity.
                 const float gyroMagnitude = input.gyroscope_radps.magnitude();
-                if (accelMagnitude >= MIN_CORRECTION_GRAVITY_MPS2 &&
-                    accelMagnitude <= MAX_CORRECTION_GRAVITY_MPS2 &&
-                    gyroMagnitude <= MAX_CORRECTION_GYRO_RADPS)
+                const bool sampleCalm = (accelMagnitude >= MIN_CORRECTION_GRAVITY_MPS2 &&
+                                         accelMagnitude <= MAX_CORRECTION_GRAVITY_MPS2 &&
+                                         gyroMagnitude <= MAX_CORRECTION_GYRO_RADPS);
+                if (sampleCalm)
+                {
+                    if (calmHoldSamples_ < CALM_HOLD_SAMPLES) ++calmHoldSamples_;
+                }
+                else
+                {
+                    calmHoldSamples_ = 0;
+                }
+
+                if (calmHoldSamples_ >= CALM_HOLD_SAMPLES)
                 {
                     const Vector3 measuredUp = normalizeVector(input.accelerometer_mps2);
                     const Vector3 estimatedUp = expectedGravityBody(orientation_);
@@ -118,6 +130,26 @@ namespace vbt::processing
                     correctedGyro.x += ACCEL_CORRECTION_GAIN * error.x;
                     correctedGyro.y += ACCEL_CORRECTION_GAIN * error.y;
                     correctedGyro.z += ACCEL_CORRECTION_GAIN * error.z;
+                }
+                else if (runningAccelGain_ > 0.0f)
+                {
+                    // Gentle continuous gravity tracking in Sprint mode only.
+                    float scale = 1.0f / GRAVITY_MPS2;
+                    const float maxAccelMps2 = MAX_RUNNING_ACCEL_G * GRAVITY_MPS2;
+                    if (accelMagnitude > maxAccelMps2)
+                    {
+                        scale = MAX_RUNNING_ACCEL_G / accelMagnitude;
+                    }
+                    const Vector3 accelG{
+                        input.accelerometer_mps2.x * scale,
+                        input.accelerometer_mps2.y * scale,
+                        input.accelerometer_mps2.z * scale
+                    };
+                    const Vector3 estimatedUp = expectedGravityBody(orientation_);
+                    const Vector3 error = cross(accelG, estimatedUp);
+                    correctedGyro.x += runningAccelGain_ * error.x;
+                    correctedGyro.y += runningAccelGain_ * error.y;
+                    correctedGyro.z += runningAccelGain_ * error.z;
                 }
 
                 const Quaternion& q = orientation_;

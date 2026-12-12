@@ -51,6 +51,11 @@ namespace vbt::processing
                 : ImuFilter::HIGH_SPEED_CUTOFF_HZ;
         filter_.setCutoffHz(cutoffHz);
 
+        const float runningAccelGain = (mode == ActivityMode::SprintContact)
+                ? OrientationEstimator::SPRINT_RUNNING_ACCEL_GAIN
+                : 0.0f;
+        orientation_.setRunningAccelGain(runningAccelGain);
+
         lastCompletedActivity_ = {};
         lastCompletedActivity_.mode = mode;
         lastCompletedActivity_.set_number = setNumber_;
