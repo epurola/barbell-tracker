@@ -1,4 +1,6 @@
-#include "processing/StandingJumpanalyzer.h"
+#include "processing/StandingJumpAnalyzer.h"
+
+#include <cmath>
 
 namespace vbt::processing
 {
@@ -6,6 +8,7 @@ namespace vbt::processing
     {
         resetCurrentJump();
         armed_ = false;
+        calmStartTimestampUs_ = 0;
         jumpCount_ = 0;
         jumpHeightSumCm_ = 0.0f;
         lastCompletedJump_ = {};
@@ -14,6 +17,7 @@ namespace vbt::processing
     void StandingJumpAnalyzer::resetCurrentJump()
     {
         phase_ = Phase::Idle;
+        calmStartTimestampUs_ = 0;
         takeoffTimestampUs_ = 0;
         propulsionStartTimestampUs_ = 0;
         peakVelocityMps_ = 0.0f;
@@ -63,10 +67,31 @@ namespace vbt::processing
         if (stationary)
         {
             armed_ = true;
+            calmStartTimestampUs_ = 0;
             return;
         }
 
-        if (!armed_) return;
+        if (!armed_)
+        {
+            // Fallback re-arm when standing calmly (handles postural sway / breathing on a waist strap).
+            if (std::fabs(az) <= CALM_REARM_ACCEL_MPS2 && std::fabs(vz) <= CALM_REARM_VELOCITY_MPS)
+            {
+                if (calmStartTimestampUs_ == 0)
+                {
+                    calmStartTimestampUs_ = timestampUs;
+                }
+                else if (timestampUs >= calmStartTimestampUs_ && (timestampUs - calmStartTimestampUs_) >= CALM_REARM_HOLD_US)
+                {
+                    armed_ = true;
+                    calmStartTimestampUs_ = 0;
+                }
+            }
+            else
+            {
+                calmStartTimestampUs_ = 0;
+            }
+            return;
+        }
 
         if (vz <= DIP_START_VELOCITY_MPS || az >= PUSH_START_ACCEL_MPS2)
         {

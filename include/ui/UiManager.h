@@ -47,6 +47,8 @@ namespace vbt::ui
 
             void startWebUI();
             void stopWebUI();
+            void enterHeadlessMode();
+            void exitHeadlessMode();
             bool isSettingsCard() const { return selectedCard_ == SETTINGS_CARD_INDEX; }
 
             static constexpr int MODE_COUNT = 5;
@@ -69,5 +71,9 @@ namespace vbt::ui
             int32_t touchStartY_{0};
             int32_t touchLastX_{0};
             int32_t touchLastY_{0};
+
+            uint32_t recordingStartedMs_{0};
+            bool recordingBlOff_{false};
+            bool headlessMode_{false};
     };
 }

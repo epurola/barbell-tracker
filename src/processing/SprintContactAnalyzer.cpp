@@ -8,6 +8,7 @@ namespace vbt::processing
     void SprintContactAnalyzer::onReset()
     {
         resetCurrentBout();
+        contactFilter_.reset();
         lastCompletedSprint_ = {};
     }
 
@@ -15,23 +16,29 @@ namespace vbt::processing
     {
         phase_ = Phase::Idle;
         sawPropulsion_ = false;
-        stepCount_ = {0};
-        flightCount_ = {0};
+        stillStartTimestampUs_ = 0;
+        armedFromStill_ = false;
+        startedFromStill_ = false;
+        movementStartTimestampUs_ = 0;
+        candidateTouchdownUs_ = 0;
+        toeoffHoldStartUs_ = 0;
+        stepCount_ = 0;
+        flightCount_ = 0;
 
-        sprintStartTimestampUs_ = {0};
-        lastStepEventTimestampUs_ = {0};
-        touchdownTimestampUs_ = {0};
-        toeoffTimestampUs_ = {0};
+        sprintStartTimestampUs_ = 0;
+        lastStepEventTimestampUs_ = 0;
+        touchdownTimestampUs_ = 0;
+        toeoffTimestampUs_ = 0;
 
-        lastContactTimeMs_ = {0.0f};
-        contactTimeSumMs_ = {0.0f};
-        minContactTimeMs_ = {0.0f};
-        flightTimeSumMs_ = {0.0f};
+        lastContactTimeMs_ = 0.0f;
+        contactTimeSumMs_ = 0.0f;
+        minContactTimeMs_ = 0.0f;
+        flightTimeSumMs_ = 0.0f;
 
-        oddStepContactSumMs_ = {0.0f};
-        oddStepCount_ = {0};
-        evenStepContactSumMs_ = {0.0f};
-        evenStepCount_ = {0};
+        oddStepContactSumMs_ = 0.0f;
+        oddStepCount_ = 0;
+        evenStepContactSumMs_ = 0.0f;
+        evenStepCount_ = 0;
     }
 
     bool SprintContactAnalyzer::onFinishRecording(ActivityOutput& output)
@@ -51,13 +58,14 @@ namespace vbt::processing
 
     bool SprintContactAnalyzer::onSample(const KinematicSample& sample, bool stationary, ActivityOutput& output)
     {
-        float az = sample.linear_acceleration_mps2.z;
+        const float azRaw = sample.linear_acceleration_mps2.z;
+        const float azFilt = contactFilter_.update(azRaw, sample.timestamp_us, CONTACT_LPF_CUTOFF_HZ, MAX_LPF_GAP_US);
 
-        switch(phase_)
+        switch (phase_)
         {
-            case Phase::Idle:   HandleIdle(az, sample.timestamp_us, stationary); break;
-            case Phase::Stance: return HandleStance(az, sample.timestamp_us, stationary, output.sprint);
-            case Phase::Aerial: return HandleAerial(az, sample.timestamp_us, stationary, output.sprint); 
+            case Phase::Idle:   handleIdle(sample, azFilt, stationary); break;
+            case Phase::Stance: return handleStance(azRaw, azFilt, sample.timestamp_us, stationary, output.sprint);
+            case Phase::Aerial: return handleAerial(azRaw, azFilt, sample.timestamp_us, stationary, output.sprint);
             default: resetCurrentBout(); break;
         }
 
@@ -65,56 +73,157 @@ namespace vbt::processing
         return false;
     }
 
-    void SprintContactAnalyzer::HandleIdle(float az, uint64_t timestampUs, bool stationary)
+    void SprintContactAnalyzer::handleIdle(const KinematicSample& sample, float azFilt, bool stationary)
     {
-        if(!stationary && az >= TOUCHDOWN_IMPACT_ACCEL_MPS2)
+        const uint64_t timestampUs = sample.timestamp_us;
+        const float azRaw = sample.linear_acceleration_mps2.z;
+        const float totalAccel = sample.linear_acceleration_mps2.magnitude();
+
+        // Arm movement-triggered start when the athlete holds still for 300 ms (like Block Start SET),
+        // then stamp exact first movement once total acceleration crosses 4.0 m/s^2.
+        const bool calm = stationary || (totalAccel <= STILL_CALM_ACCEL_MPS2);
+        if (calm)
         {
+            if (stillStartTimestampUs_ == 0)
+            {
+                stillStartTimestampUs_ = timestampUs;
+            }
+            if ((timestampUs - stillStartTimestampUs_) >= STILL_HOLD_DURATION_US)
+            {
+                armedFromStill_ = true;
+                movementStartTimestampUs_ = 0;
+            }
+        }
+        else
+        {
+            stillStartTimestampUs_ = 0;
+            if (armedFromStill_ && totalAccel >= LAUNCH_MOVEMENT_ACCEL_MPS2)
+            {
+                movementStartTimestampUs_ = timestampUs;
+                armedFromStill_ = false;
+            }
+        }
+
+        if (stationary)
+        {
+            candidateTouchdownUs_ = 0;
+            return;
+        }
+
+        if (azFilt >= TOUCHDOWN_ONSET_ACCEL_MPS2)
+        {
+            if (candidateTouchdownUs_ == 0)
+            {
+                candidateTouchdownUs_ = timestampUs;
+            }
+        }
+        else if (azFilt < 0.0f)
+        {
+            candidateTouchdownUs_ = 0;
+        }
+
+        if (azRaw >= TOUCHDOWN_IMPACT_ACCEL_MPS2 || azFilt >= TOUCHDOWN_CONFIRM_FILT_MPS2)
+        {
+            const uint64_t tdUs = (candidateTouchdownUs_ != 0) ? candidateTouchdownUs_ : timestampUs;
+            const bool hasRecentLaunch = (movementStartTimestampUs_ != 0 &&
+                                          tdUs >= movementStartTimestampUs_ &&
+                                          (tdUs - movementStartTimestampUs_) <= MAX_LAUNCH_TO_STEP_US);
             phase_ = Phase::Stance;
-            sprintStartTimestampUs_ = timestampUs;
-            touchdownTimestampUs_ = timestampUs;
-            lastStepEventTimestampUs_ = timestampUs;
-            sawPropulsion_ = false;
+            startedFromStill_ = hasRecentLaunch;
+            sprintStartTimestampUs_ = hasRecentLaunch ? movementStartTimestampUs_ : tdUs;
+            touchdownTimestampUs_ = tdUs;
+            lastStepEventTimestampUs_ = tdUs;
+            sawPropulsion_ = (azRaw >= PROPULSION_ACCEL_MPS2);
+            candidateTouchdownUs_ = 0;
+            toeoffHoldStartUs_ = 0;
         }
     }
 
-    bool SprintContactAnalyzer::HandleStance(float az, uint64_t timestampUs, bool stationary, SprintContactMetrics& output)
+    bool SprintContactAnalyzer::handleStance(float azRaw, float azFilt, uint64_t timestampUs, bool stationary, SprintContactMetrics& output)
     {
-        uint64_t contactDuration = timestampUs - touchdownTimestampUs_;
+        const uint64_t contactDuration = (timestampUs >= touchdownTimestampUs_) ? (timestampUs - touchdownTimestampUs_) : 0;
 
-        if(stationary || contactDuration > MAX_CONTACT_TIME_US) return finalizeSprintBout(timestampUs, output);
-
-        if(az >= PROPULSION_ACCEL_MPS2) sawPropulsion_ = true;
-
-        if(contactDuration >= MIN_CONTACT_TIME_US && sawPropulsion_ && az <= TOEOFF_FREEFALL_ACCEL_MPS2)
+        if (stationary || contactDuration > MAX_CONTACT_TIME_US)
         {
-            const float contactTimeMs = static_cast<float>(contactDuration) / 1000.0f;
-            recordCompletedContact(contactTimeMs);
-            phase_ = Phase::Aerial;
-            toeoffTimestampUs_ = timestampUs;
-            lastStepEventTimestampUs_ = timestampUs;
+            return finalizeSprintBout(timestampUs, output);
+        }
+
+        if (azRaw >= PROPULSION_ACCEL_MPS2) sawPropulsion_ = true;
+
+        if (contactDuration >= MIN_CONTACT_TIME_US && sawPropulsion_ && azFilt <= TOEOFF_FREEFALL_ACCEL_MPS2)
+        {
+            if (toeoffHoldStartUs_ == 0)
+            {
+                toeoffHoldStartUs_ = timestampUs;
+            }
+
+            if ((timestampUs - toeoffHoldStartUs_) >= TOEOFF_HOLD_US)
+            {
+                const uint64_t actualToeoffUs = toeoffHoldStartUs_;
+                const uint64_t confirmedContactUs = (actualToeoffUs >= touchdownTimestampUs_)
+                    ? (actualToeoffUs - touchdownTimestampUs_)
+                    : contactDuration;
+                const float contactTimeMs = static_cast<float>(confirmedContactUs) / 1000.0f;
+                recordCompletedContact(contactTimeMs);
+                phase_ = Phase::Aerial;
+                toeoffTimestampUs_ = actualToeoffUs;
+                lastStepEventTimestampUs_ = actualToeoffUs;
+                toeoffHoldStartUs_ = 0;
+                candidateTouchdownUs_ = 0;
+            }
+        }
+        else
+        {
+            toeoffHoldStartUs_ = 0;
         }
         
         return false; 
     }
 
-    bool SprintContactAnalyzer::HandleAerial(float az, uint64_t timestampUs, bool stationary, SprintContactMetrics& output)
+    bool SprintContactAnalyzer::handleAerial(float azRaw, float azFilt, uint64_t timestampUs, bool stationary, SprintContactMetrics& output)
     {
+        const uint64_t flightDuration = (timestampUs >= toeoffTimestampUs_) ? (timestampUs - toeoffTimestampUs_) : 0;
 
-        uint64_t flightDuration = timestampUs - toeoffTimestampUs_;
-
-        if(stationary || flightDuration > MAX_FLIGHT_TIME_US || timestampUs - lastStepEventTimestampUs_ > SPRINT_END_TIMEOUT_US ) return finalizeSprintBout(timestampUs, output);
-        
-        if(flightDuration < MIN_FLIGHT_TIME_US) return false;
-
-        if(az >= TOUCHDOWN_IMPACT_ACCEL_MPS2)
+        if (stationary || flightDuration > MAX_FLIGHT_TIME_US ||
+            (timestampUs >= lastStepEventTimestampUs_ && (timestampUs - lastStepEventTimestampUs_) > SPRINT_END_TIMEOUT_US))
         {
-            const float flightTimeMs = static_cast<float>(flightDuration) / 1000.0f;
+            return finalizeSprintBout(timestampUs, output);
+        }
+        
+        if (flightDuration < MIN_FLIGHT_TIME_US)
+        {
+            candidateTouchdownUs_ = 0;
+            return false;
+        }
+
+        if (azFilt >= TOUCHDOWN_ONSET_ACCEL_MPS2)
+        {
+            if (candidateTouchdownUs_ == 0)
+            {
+                candidateTouchdownUs_ = timestampUs;
+            }
+        }
+        else if (azFilt < 0.0f)
+        {
+            candidateTouchdownUs_ = 0;
+        }
+
+        if (azRaw >= TOUCHDOWN_IMPACT_ACCEL_MPS2 && azFilt >= TOUCHDOWN_ONSET_ACCEL_MPS2)
+        {
+            const uint64_t actualTdUs = (candidateTouchdownUs_ != 0 &&
+                                         candidateTouchdownUs_ >= toeoffTimestampUs_ &&
+                                         (candidateTouchdownUs_ - toeoffTimestampUs_) >= MIN_FLIGHT_TIME_US)
+                ? candidateTouchdownUs_
+                : timestampUs;
+            const float flightTimeMs = static_cast<float>(actualTdUs - toeoffTimestampUs_) / 1000.0f;
             flightTimeSumMs_ += flightTimeMs;
             ++flightCount_;
             phase_ = Phase::Stance;
-            touchdownTimestampUs_ = timestampUs;
-            lastStepEventTimestampUs_ = timestampUs;
-            sawPropulsion_ = false;
+            touchdownTimestampUs_ = actualTdUs;
+            lastStepEventTimestampUs_ = actualTdUs;
+            sawPropulsion_ = true;
+            candidateTouchdownUs_ = 0;
+            toeoffHoldStartUs_ = 0;
         }
 
         return false;
@@ -182,6 +291,7 @@ namespace vbt::processing
             output.contact_drift_ms = (secondHalfSumMs - firstHalfSumMs) / static_cast<float>(half);
         }
 
+        output.started_from_still = startedFromStill_;
         output.valid = true;
         lastCompletedSprint_ = output;
         resetCurrentBout();

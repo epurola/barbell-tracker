@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "processing/ActivityAnalyzer.h"
+#include "processing/ContactEnvelopeFilter.h"
 
 namespace vbt::processing
 {
@@ -16,17 +17,28 @@ namespace vbt::processing
             Aerial
         };
 
-        static constexpr uint32_t MAX_TRACKED_STEPS = 32;
+        static constexpr uint32_t MAX_TRACKED_STEPS = 128;
         static constexpr uint32_t MIN_VALID_SPRINT_STEPS = 4;
 
-        static constexpr float TOUCHDOWN_IMPACT_ACCEL_MPS2 = 10.0f;
-        static constexpr float PROPULSION_ACCEL_MPS2 = 3.0f;
-        static constexpr float TOEOFF_FREEFALL_ACCEL_MPS2 = -4.5f;
+        static constexpr float CONTACT_LPF_CUTOFF_HZ = 12.0f;
+        static constexpr uint64_t MAX_LPF_GAP_US = 50000;
 
-        static constexpr uint64_t MIN_CONTACT_TIME_US = 60000;   // 60 ms fastest realistic sprint contact
-        static constexpr uint64_t MAX_CONTACT_TIME_US = 260000;  // 260 ms max sprint contact
-        static constexpr uint64_t MIN_FLIGHT_TIME_US = 50000;    // 50 ms min aerial time between steps
-        static constexpr uint64_t MAX_FLIGHT_TIME_US = 300000;   // 300 ms max aerial time
+        static constexpr float TOUCHDOWN_ONSET_ACCEL_MPS2 = 2.0f;
+        static constexpr float TOUCHDOWN_IMPACT_ACCEL_MPS2 = 14.0f;
+        static constexpr float TOUCHDOWN_CONFIRM_FILT_MPS2 = 6.0f;
+        static constexpr float PROPULSION_ACCEL_MPS2 = 3.0f;
+        static constexpr float TOEOFF_FREEFALL_ACCEL_MPS2 = -3.0f;
+        static constexpr float STILL_CALM_ACCEL_MPS2 = 1.2f;       // Calm hold before standing start
+        static constexpr float LAUNCH_MOVEMENT_ACCEL_MPS2 = 4.0f;  // First explosive movement out of stillness
+
+        static constexpr uint64_t STILL_HOLD_DURATION_US = 300000;     // 300 ms stillness arms movement trigger
+        static constexpr uint64_t MAX_LAUNCH_TO_STEP_US = 2500000;     // Max 2.5 s from launch to first sprint step
+        static constexpr uint64_t TOUCHDOWN_WINDOW_US = 50000;   // 50 ms max window from onset to impact confirm
+        static constexpr uint64_t TOEOFF_HOLD_US = 16000;        // 16 ms sustained drop below threshold
+        static constexpr uint64_t MIN_CONTACT_TIME_US = 70000;   // 70 ms fastest realistic sprint contact
+        static constexpr uint64_t MAX_CONTACT_TIME_US = 280000;  // 280 ms max sprint contact
+        static constexpr uint64_t MIN_FLIGHT_TIME_US = 55000;    // 55 ms min aerial time between steps
+        static constexpr uint64_t MAX_FLIGHT_TIME_US = 320000;   // 320 ms max aerial time
         static constexpr uint64_t SPRINT_END_TIMEOUT_US = 600000; // 600 ms with no step ends the sprint bout
 
         ActivityMode mode() const override { return ActivityMode::SprintContact; }
@@ -44,14 +56,24 @@ namespace vbt::processing
 
     private:
         void resetCurrentBout();
-        void HandleIdle(float az, uint64_t timestampUs, bool stationary);
-        bool HandleStance(float az, uint64_t timestampUs, bool stationary, SprintContactMetrics& output);
-        bool HandleAerial(float az, uint64_t timestampUs, bool stationary, SprintContactMetrics& output);
+        void handleIdle(const KinematicSample& sample, float azFilt, bool stationary);
+        bool handleStance(float azRaw, float azFilt, uint64_t timestampUs, bool stationary, SprintContactMetrics& output);
+        bool handleAerial(float azRaw, float azFilt, uint64_t timestampUs, bool stationary, SprintContactMetrics& output);
         void recordCompletedContact(float contactTimeMs);
         bool finalizeSprintBout(uint64_t timestampUs, SprintContactMetrics& output);
 
         Phase phase_{Phase::Idle};
         bool sawPropulsion_{false};
+
+        ContactEnvelopeFilter contactFilter_{};
+
+        uint64_t stillStartTimestampUs_{0};
+        bool armedFromStill_{false};
+        bool startedFromStill_{false};
+        uint64_t movementStartTimestampUs_{0};
+
+        uint64_t candidateTouchdownUs_{0};
+        uint64_t toeoffHoldStartUs_{0};
 
         uint32_t stepCount_{0};
         uint32_t flightCount_{0};

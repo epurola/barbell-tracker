@@ -179,9 +179,17 @@ namespace
                 traceLogger().freeze();
                 vbt::ActivityOutput finalOutput{};
                 pipeline.stopSession(finalOutput);
-                const uint64_t startTs = (finalOutput.mode == vbt::ActivityMode::BlockStart && finalOutput.block_start.valid)
-                    ? finalOutput.block_start.start_timestamp_us
-                    : 0;
+                uint64_t startTs = 0;
+                if (finalOutput.mode == vbt::ActivityMode::BlockStart && finalOutput.block_start.valid)
+                {
+                    startTs = finalOutput.block_start.start_timestamp_us;
+                }
+                else if (finalOutput.mode == vbt::ActivityMode::SprintContact &&
+                         finalOutput.sprint.valid &&
+                         (finalOutput.sprint.started_from_still || gateReceiver().liveCount() == 1))
+                {
+                    startTs = finalOutput.sprint.sprint_start_timestamp_us;
+                }
                 finalOutput.gates = gateReceiver().snapshot(startTs);
                 gateReceiver().end();
                 publishActivityResult(finalOutput);
@@ -278,8 +286,7 @@ namespace
                 {
                     const bool stationary = vbt::hasStatus(kinematics.status, vbt::SampleStatus::Stationary);
                     traceLogger().record(kinematics, pipeline.activePhaseCode(), stationary, activity.completed);
-                    if (activity.completed &&
-                        (activity.mode == vbt::ActivityMode::SprintContact || activity.mode == vbt::ActivityMode::BlockStart))
+                    if (activity.completed && activity.mode == vbt::ActivityMode::BlockStart)
                     {
                         traceLogger().freeze();
                     }

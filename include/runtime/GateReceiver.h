@@ -23,6 +23,7 @@ namespace vbt::runtime
         void reset();
         // When startTimestampUs > 0 (Block Start), prepends movement t0 so Split 1 = 0 -> Gate 1.
         vbt::GateSplitMetrics snapshot(uint64_t startTimestampUs = 0) const;
+        uint8_t liveCount() const;
         bool isRunning() const { return running_; }
 
     private:

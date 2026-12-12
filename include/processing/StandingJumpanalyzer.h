@@ -25,6 +25,9 @@ namespace vbt::processing
         static constexpr uint64_t MIN_FLIGHT_TIME_US = 200000;          // 200 ms (~4.9 cm)
         static constexpr uint64_t MAX_FLIGHT_TIME_US = 1200000;         // 1.2 s safety limit
         static constexpr uint64_t MAX_PROPULSION_DURATION_US = 2500000; // 2.5 s timeout
+        static constexpr float CALM_REARM_ACCEL_MPS2 = 0.80f;
+        static constexpr float CALM_REARM_VELOCITY_MPS = 0.35f;
+        static constexpr uint64_t CALM_REARM_HOLD_US = 400000;          // 400 ms calm standing fallback
 
         ActivityMode mode() const override { return ActivityMode::StandingJump; }
         bool isEffortInProgress() const override { return phase_ != Phase::Idle; }
@@ -47,6 +50,7 @@ namespace vbt::processing
 
         Phase phase_{Phase::Idle};
         bool armed_{false};
+        uint64_t calmStartTimestampUs_{0};
         uint32_t jumpCount_{0};
         float jumpHeightSumCm_{0.0f};
         uint64_t propulsionStartTimestampUs_{0};

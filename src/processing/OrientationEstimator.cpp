@@ -105,8 +105,12 @@ namespace vbt::processing
                 Vector3 correctedGyro = input.gyroscope_radps;
 
                 // Apply accelerometer roll/pitch correction only when total
-                // acceleration magnitude is close to 1g (minimal linear acceleration).
-                if (accelMagnitude >= MIN_CORRECTION_GRAVITY_MPS2 && accelMagnitude <= MAX_CORRECTION_GRAVITY_MPS2)
+                // acceleration magnitude is close to 1g AND angular rate is low
+                // (prevents high-G sprint/block-start transitions from tilting gravity).
+                const float gyroMagnitude = input.gyroscope_radps.magnitude();
+                if (accelMagnitude >= MIN_CORRECTION_GRAVITY_MPS2 &&
+                    accelMagnitude <= MAX_CORRECTION_GRAVITY_MPS2 &&
+                    gyroMagnitude <= MAX_CORRECTION_GYRO_RADPS)
                 {
                     const Vector3 measuredUp = normalizeVector(input.accelerometer_mps2);
                     const Vector3 estimatedUp = expectedGravityBody(orientation_);

@@ -53,16 +53,22 @@ namespace vbt::runtime
         if (running_) return;
 
         const wifi_mode_t currentMode = WiFi.getMode();
-        if (currentMode == WIFI_AP || currentMode == WIFI_AP_STA)
+        const bool apActive = (currentMode == WIFI_AP || currentMode == WIFI_AP_STA);
+        if (currentMode == WIFI_AP)
         {
             WiFi.mode(WIFI_AP_STA);
         }
-        else
+        else if (currentMode != WIFI_AP_STA && currentMode != WIFI_STA)
         {
             WiFi.mode(WIFI_STA);
         }
 
-        esp_wifi_set_channel(WIFI_CHANNEL, WIFI_SECOND_CHAN_NONE);
+        // When SoftAP is already running, WiFi.softAP() already locks Channel 1;
+        // calling esp_wifi_set_channel() while AP is active can return ESP_ERR_WIFI_STATE.
+        if (!apActive)
+        {
+            esp_wifi_set_channel(WIFI_CHANNEL, WIFI_SECOND_CHAN_NONE);
+        }
         esp_wifi_set_ps(WIFI_PS_NONE);
 
         if (esp_now_init() != ESP_OK)
@@ -138,6 +144,14 @@ namespace vbt::runtime
         }
 
         return copy;
+    }
+
+    uint8_t GateReceiver::liveCount() const
+    {
+        portENTER_CRITICAL(&gateMux);
+        const uint8_t c = liveGates.count;
+        portEXIT_CRITICAL(&gateMux);
+        return c;
     }
 
     GateReceiver& gateReceiver()

@@ -9,8 +9,9 @@ namespace vbt::processing
     {
         public:
             static constexpr float GRAVITY_MPS2 = 9.80665f;
-            static constexpr float MIN_CORRECTION_GRAVITY_MPS2 = GRAVITY_MPS2 * 0.85f;
-            static constexpr float MAX_CORRECTION_GRAVITY_MPS2 = GRAVITY_MPS2 * 1.15f;
+            static constexpr float MIN_CORRECTION_GRAVITY_MPS2 = GRAVITY_MPS2 * 0.90f;
+            static constexpr float MAX_CORRECTION_GRAVITY_MPS2 = GRAVITY_MPS2 * 1.10f;
+            static constexpr float MAX_CORRECTION_GYRO_RADPS = 1.5f;
             static constexpr float ACCEL_CORRECTION_GAIN = 1.5f;
             static constexpr uint64_t MAX_SAMPLE_INTERVAL_US = 50000;
 

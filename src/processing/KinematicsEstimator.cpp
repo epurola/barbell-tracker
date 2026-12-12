@@ -67,7 +67,9 @@ namespace vbt::processing
 
     bool KinematicsEstimator::isSampleQuiet(const Vector3& linearAccelerationMps2, const Vector3& gyroscopeRadps)
     {
-        return linearAccelerationMps2.magnitude() <= STATIONARY_ACCEL_THRESHOLD_MPS2 && gyroscopeRadps.magnitude() <= STATIONARY_GYRO_THRESHOLD_RADPS;
+        return std::fabs(linearAccelerationMps2.z) <= STATIONARY_ACCEL_Z_THRESHOLD_MPS2 &&
+               linearAccelerationMps2.magnitude() <= STATIONARY_ACCEL_THRESHOLD_MPS2 &&
+               gyroscopeRadps.magnitude() <= STATIONARY_GYRO_THRESHOLD_RADPS;
     }
 
     Vector3 KinematicsEstimator::integrateTrapezoid(const Vector3& accumulated, const Vector3& previousRate, const Vector3& currentRate, float dt)
@@ -143,6 +145,16 @@ namespace vbt::processing
                     const float dt = static_cast<float>(intervalUs) / 1000000.0f;
                     const Vector3 previousVelocity = velocityMps_;
                     velocityMps_ = integrateTrapezoid( previousVelocity, previousLinearAccelerationMps2_, linearAcceleration, dt);
+                    if (std::fabs(linearAcceleration.z) <= QUIET_ACCEL_LEAK_THRESHOLD_MPS2)
+                    {
+                        const float decay = 1.0f - (dt / QUIET_VELOCITY_LEAK_TAU_S);
+                        if (decay > 0.0f)
+                        {
+                            velocityMps_.x *= decay;
+                            velocityMps_.y *= decay;
+                            velocityMps_.z *= decay;
+                        }
+                    }
                     positionM_ = integrateTrapezoid( positionM_, previousVelocity, velocityMps_, dt);
                 }
             }

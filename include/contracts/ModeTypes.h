@@ -80,17 +80,20 @@ namespace vbt
         float step_frequency_hz{0.0f};
         float odd_even_asymmetry_percent{0.0f};
         float contact_drift_ms{0.0f};
+        bool started_from_still{false};
         bool valid{false};
     };
 
     struct BlockStartMetrics
     {
-        static constexpr uint32_t MAX_BLOCK_STEPS = 8;
+        static constexpr uint32_t MAX_BLOCK_STEPS = 16;
 
         uint32_t step_count{0};
         uint64_t start_timestamp_us{0};
         float step_contact_time_ms[MAX_BLOCK_STEPS]{};
         float step_pitch_deg[MAX_BLOCK_STEPS]{};
+        float step_stride_rate_hz[MAX_BLOCK_STEPS]{};
+        float stride_rate_hz{0.0f};
         float set_pitch_deg{0.0f};
         float peak_drive_accel_mps2{0.0f};
         bool valid{false};

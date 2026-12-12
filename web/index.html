@@ -35,6 +35,15 @@
   .tbl th:first-child{text-align:left}
   .tbl td{padding:7px 8px;border-bottom:1px solid #1e293b;text-align:right;font-variant-numeric:tabular-nums}
   .tbl td:first-child{text-align:left;color:#94a3b8;font-weight:600}
+  .exp-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
+  .btn-exp{padding:11px 8px;font-size:13px;background:#0f172a;border:1px solid #334155;color:#38bdf8}
+  .btn-exp.ok{border-color:#4ade80;color:#4ade80}
+  .vl-banner{border-radius:10px;padding:10px 12px;text-align:center;font-size:14px;font-weight:800;letter-spacing:.03em;margin-bottom:10px}
+  .vl-over{background:#7f1d1d;border:2px solid #ef4444;color:#fef2f2}
+  .vl-ok{background:#14532d;border:1px solid #22c55e;color:#dcfce7}
+  .row-over td{background:rgba(220,38,38,0.22);color:#fecaca;font-weight:700}
+  .row-over td:first-child{color:#fca5a5}
+  .tag-best{display:inline-block;margin-left:5px;padding:1px 5px;border-radius:4px;background:#14532d;color:#4ade80;font-size:10px;font-weight:800;vertical-align:middle}
 </style>
 </head>
 <body>
@@ -57,10 +66,203 @@
     <a href="/trace" style="display:inline-block;padding:10px 18px;border-radius:10px;background:#1e293b;border:1px solid #334155;color:#38bdf8;text-decoration:none;font-weight:700;font-size:14px">Open Trace &amp; Tuning Chart &#8594;</a>
   </div>
 <script>
+let lastRes=null, lastKey='', pollTimer=null, polling=false, cmdBusy=false;
+const MODE_CMD=new Set(['barbell','jump','hurdle','sprint','block']);
+
+function showCalibrating(){
+  const b=document.getElementById('badge');
+  b.textContent='HOLD STILL (1s)';
+  b.className='badge cal';
+  document.getElementById('out').innerHTML='<div class="hero-val" style="font-size:28px;color:#fde047">HOLD STILL</div><div class="sub">Calibrating IMU (1s)... keep bar/sensor still</div>';
+  lastKey='cal';
+}
+
 async function cmd(a){
-  try{ await fetch('/cmd?a='+a); }catch(e){}
+  if(pollTimer){ clearTimeout(pollTimer); pollTimer=null; }
+  cmdBusy=true;
+  if(MODE_CMD.has(a)) showCalibrating();
+  if(a==='stop'){
+    const b=document.getElementById('badge');
+    b.textContent='STOPPING...';
+    lastKey='';
+  }
+  const url='/cmd?a='+encodeURIComponent(a)+'&_='+Date.now();
+  let ok=false;
+  for(let attempt=0;attempt<2&&!ok;attempt++){
+    try{
+      const r=await fetch(url,{cache:'no-store'});
+      ok=r.ok;
+    }catch(e){}
+    if(!ok) await new Promise(res=>setTimeout(res,80));
+  }
+  cmdBusy=false;
   poll();
 }
+
+function expButtonsHtml(){
+  return '<div class="exp-row">'+
+    '<button id="btnCopy" class="btn-exp" onclick="copySnapshot()">Copy Summary</button>'+
+    '<button class="btn-exp" onclick="downloadSetCsv()">Export Set CSV</button>'+
+  '</div>';
+}
+
+function buildSnapshotText(d){
+  if(!d||d.state!==3) return '';
+  const ts=new Date().toLocaleString();
+  if(d.mode===0&&d.rep&&d.rep.n){
+    const r=d.rep;
+    let t='Barbell VBT — Set '+d.set+' ('+r.n+' reps) ['+ts+']\n'+
+      'Best Mean: '+r.best.toFixed(2)+' m/s | Set Avg: '+r.avg.toFixed(2)+' m/s | Vel Loss: '+r.loss.toFixed(1)+'%\n'+
+      'Peak Accel: '+r.acc.toFixed(1)+' m/s2 | Last ROM: '+r.rom.toFixed(0)+' cm | Conc: '+r.concMs.toFixed(0)+' ms | Ecc: '+r.eccMs.toFixed(0)+' ms\n';
+    for(let i=0;i<r.list.length;i++){
+      const mv=r.list[i], pk=r.pkList[i]||0;
+      const drop=r.best>0?Math.max(0,(r.best-mv)/r.best*100):0;
+      t+='R'+(i+1)+': '+mv.toFixed(2)+' m/s (peak '+pk.toFixed(2)+', -'+drop.toFixed(0)+'%)\n';
+    }
+    return t.trim();
+  }
+  if(d.mode===1&&d.jump&&d.jump.n){
+    const j=d.jump;
+    let t='Standing Jump — Set '+d.set+' ('+j.n+' jumps) ['+ts+']\n'+
+      'Best: '+j.best.toFixed(1)+' cm | Avg: '+j.avg.toFixed(1)+' cm | Last Flight: '+j.flt.toFixed(0)+' ms | Takeoff: '+j.toVel.toFixed(2)+' m/s\n';
+    for(let i=0;i<j.list.length;i++){
+      const h=j.list[i], pct=j.best>0?(h/j.best*100):100;
+      t+='J'+(i+1)+': '+h.toFixed(1)+' cm ('+pct.toFixed(0)+'%)\n';
+    }
+    return t.trim();
+  }
+  if(d.mode===2&&d.hurdle&&d.hurdle.n){
+    const h=d.hurdle;
+    let t='Hurdle Hops — Set '+d.set+' ('+h.n+' hops) ['+ts+']\n'+
+      'Best RSI: '+h.bestRsi.toFixed(2)+' | Mean RSI: '+h.meanRsi.toFixed(2)+' | Min GCT: '+h.minGct.toFixed(0)+' ms | Mean GCT: '+h.meanGct.toFixed(0)+' ms\n';
+    for(let i=0;i<h.gctList.length;i++){
+      t+='H'+(i+1)+': GCT '+h.gctList[i].toFixed(0)+' ms, RSI '+h.rsiList[i].toFixed(2)+'\n';
+    }
+    return t.trim();
+  }
+  if(d.mode===3){
+    const s=d.sprint, g=d.gates;
+    let t='Sprint — Set '+d.set+' ['+ts+']\n';
+    if(s&&s.valid&&s.n){
+      t+='Steps: '+s.n+' | Mean GCT: '+s.mean.toFixed(0)+' ms | Min GCT: '+s.min.toFixed(0)+' ms | Flight: '+s.flt.toFixed(0)+' ms | Freq: '+s.freq.toFixed(2)+' Hz | Asym: '+s.asym.toFixed(1)+'% | Drift: '+(s.drift>=0?'+':'')+s.drift.toFixed(1)+' ms\n';
+    }
+    if(g&&g.n>=2){
+      const movStart=!!(s&&s.fromStill);
+      for(let i=0;i<g.splits.length;i++){
+        const lbl=movStart?(i===0?'0->G1':'G'+i+'->G'+(i+1)):('Split '+(i+1));
+        t+=lbl+': '+g.splits[i].toFixed(3)+' s\n';
+      }
+      t+=(movStart?'0->Finish: ':'Total: ')+g.total.toFixed(3)+' s\n';
+    }
+    return t.trim();
+  }
+  if(d.mode===4&&d.block&&d.block.valid){
+    const blk=d.block, g=d.gates;
+    const sr=(blk.strideRate||0);
+    let t='Block Start — Set '+d.set+' ('+blk.n+' steps) ['+ts+']\n'+
+      'Peak Drive: '+blk.peak.toFixed(1)+' m/s2 | Stride Rate: '+sr.toFixed(2)+' Hz | Set Angle: '+blk.setPitch.toFixed(0)+' deg\n';
+    if(g&&g.n>=2){
+      for(let i=0;i<g.splits.length;i++) t+=(i===0?'0->G1':'G'+i+'->G'+(i+1))+': '+g.splits[i].toFixed(3)+' s\n';
+      t+='0->Finish: '+g.total.toFixed(3)+' s\n';
+    }
+    for(let i=0;i<blk.gct.length;i++){
+      const r=(blk.rate&&blk.rate[i]>0)?(', Rate '+blk.rate[i].toFixed(2)+' Hz'):'';
+      t+='S'+(i+1)+': GCT '+blk.gct[i].toFixed(0)+' ms'+r+', Angle '+blk.ang[i].toFixed(0)+' deg\n';
+    }
+    return t.trim();
+  }
+  return '';
+}
+
+function buildSnapshotCsv(d){
+  if(!d||d.state!==3) return null;
+  const names=['barbell','jump','hurdle','sprint','block'];
+  const fn='vbt_'+(names[d.mode]||'set')+'_set'+(d.set||1)+'.csv';
+  let csv='';
+  if(d.mode===0&&d.rep&&d.rep.n){
+    const r=d.rep;
+    csv='#mode=barbell,set='+d.set+',reps='+r.n+',best_mean_mps='+r.best.toFixed(3)+',set_avg_mps='+r.avg.toFixed(3)+',vel_loss_pct='+r.loss.toFixed(1)+',peak_accel_mps2='+r.acc.toFixed(2)+',last_rom_cm='+r.rom.toFixed(1)+',conc_ms='+r.concMs.toFixed(0)+',ecc_ms='+r.eccMs.toFixed(0)+'\n';
+    csv+='rep,mean_vel_mps,peak_vel_mps,drop_vs_best_pct\n';
+    for(let i=0;i<r.list.length;i++){
+      const mv=r.list[i], pk=r.pkList[i]||0;
+      const drop=r.best>0?Math.max(0,(r.best-mv)/r.best*100):0;
+      csv+=(i+1)+','+mv.toFixed(3)+','+pk.toFixed(3)+','+drop.toFixed(1)+'\n';
+    }
+  } else if(d.mode===1&&d.jump&&d.jump.n){
+    const j=d.jump;
+    csv='#mode=jump,set='+d.set+',jumps='+j.n+',best_cm='+j.best.toFixed(1)+',avg_cm='+j.avg.toFixed(1)+',last_flight_ms='+j.flt.toFixed(0)+',takeoff_vel_mps='+j.toVel.toFixed(3)+',peak_vel_mps='+j.pkVel.toFixed(3)+'\n';
+    csv+='jump,height_cm,pct_of_best\n';
+    for(let i=0;i<j.list.length;i++){
+      const h=j.list[i], pct=j.best>0?(h/j.best*100):100;
+      csv+=(i+1)+','+h.toFixed(1)+','+pct.toFixed(1)+'\n';
+    }
+  } else if(d.mode===2&&d.hurdle&&d.hurdle.n){
+    const h=d.hurdle;
+    csv='#mode=hurdle,set='+d.set+',hops='+h.n+',best_rsi='+h.bestRsi.toFixed(2)+',mean_rsi='+h.meanRsi.toFixed(2)+',min_gct_ms='+h.minGct.toFixed(0)+',mean_gct_ms='+h.meanGct.toFixed(0)+'\n';
+    csv+='hop,gct_ms,rsi\n';
+    for(let i=0;i<h.gctList.length;i++){
+      csv+=(i+1)+','+h.gctList[i].toFixed(1)+','+h.rsiList[i].toFixed(3)+'\n';
+    }
+  } else if(d.mode===3){
+    const s=d.sprint, g=d.gates;
+    csv='#mode=sprint,set='+d.set+(s&&s.valid?',steps='+s.n+',mean_gct_ms='+s.mean.toFixed(1)+',min_gct_ms='+s.min.toFixed(1)+',flight_ms='+s.flt.toFixed(1)+',freq_hz='+s.freq.toFixed(2)+',asym_pct='+s.asym.toFixed(1)+',drift_ms='+s.drift.toFixed(1):'')+'\n';
+    csv+='split,time_s\n';
+    if(g&&g.n>=2){
+      for(let i=0;i<g.splits.length;i++) csv+='split_'+(i+1)+','+g.splits[i].toFixed(4)+'\n';
+      csv+='total,'+g.total.toFixed(4)+'\n';
+    }
+  } else if(d.mode===4&&d.block&&d.block.valid){
+    const blk=d.block, g=d.gates;
+    const sr=(blk.strideRate||0);
+    let gMeta='';
+    if(g&&g.n>=2){
+      for(let i=0;i<g.splits.length;i++) gMeta+=',split_'+(i+1)+'_s='+g.splits[i].toFixed(4);
+      gMeta+=',total_s='+g.total.toFixed(4);
+    }
+    csv='#mode=block,set='+d.set+',steps='+blk.n+',peak_drive_mps2='+blk.peak.toFixed(2)+',stride_rate_hz='+sr.toFixed(2)+',set_angle_deg='+blk.setPitch.toFixed(1)+gMeta+'\n';
+    csv+='step,gct_ms,stride_rate_hz,drive_angle_deg\n';
+    for(let i=0;i<blk.gct.length;i++){
+      const r=(blk.rate&&blk.rate[i]>0)?blk.rate[i].toFixed(2):'0.00';
+      csv+=(i+1)+','+blk.gct[i].toFixed(1)+','+r+','+blk.ang[i].toFixed(1)+'\n';
+    }
+  }
+  return csv?{fn,csv}:null;
+}
+
+function copySnapshot(){
+  const txt=buildSnapshotText(lastRes);
+  if(!txt) return;
+  const done=()=>{
+    const btn=document.getElementById('btnCopy');
+    if(btn){ btn.textContent='Copied!'; btn.classList.add('ok'); setTimeout(()=>{btn.textContent='Copy Summary';btn.classList.remove('ok');},1500); }
+  };
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(txt).then(done).catch(()=>fallbackCopy(txt,done));
+  } else {
+    fallbackCopy(txt,done);
+  }
+}
+
+function fallbackCopy(txt,cb){
+  const ta=document.createElement('textarea');
+  ta.value=txt; ta.style.position='fixed'; ta.style.opacity='0';
+  document.body.appendChild(ta); ta.focus(); ta.select();
+  try{ document.execCommand('copy'); }catch(e){}
+  document.body.removeChild(ta);
+  cb();
+}
+
+function downloadSetCsv(){
+  const res=buildSnapshotCsv(lastRes);
+  if(!res) return;
+  const blob=new Blob([res.csv],{type:'text/csv'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download=res.fn;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+
 function render(d){
   const b=document.getElementById('badge');
   const states=['IDLE','HOLD STILL (1s)','RECORDING','RESULTS'];
@@ -68,13 +270,19 @@ function render(d){
   b.textContent=states[d.state]||'IDLE';
   b.className='badge '+(cls[d.state]||'');
 
+  const key=JSON.stringify(d);
+  if(key===lastKey) return;
+  lastKey=key;
+  lastRes=(d.state===3)?d:null;
+
   const out=document.getElementById('out');
   if(d.state===1){
-    out.innerHTML='<div class="hero-val" style="font-size:28px;color:#fde047">HOLD STILL</div><div class="sub">Calibrating IMU (1s)...</div>';
+    out.innerHTML='<div class="hero-val" style="font-size:28px;color:#fde047">HOLD STILL</div><div class="sub">Calibrating IMU (1s)... keep bar/sensor still</div>';
     return;
   }
   if(d.state===2){
-    out.innerHTML='<div class="hero-val" style="font-size:28px;color:#fca5a5">RECORDING</div><div class="sub">500 Hz active — tap STOP SET when finished</div>';
+    const gTxt=(typeof d.liveGates==='number')?(' · Gates hit: <b>'+d.liveGates+'</b>'):'';
+    out.innerHTML='<div class="hero-val" style="font-size:28px;color:#fca5a5">RECORDING</div><div class="sub">500 Hz active'+gTxt+' — tap STOP SET when finished</div>';
     return;
   }
   if(d.state!==3){
@@ -84,25 +292,40 @@ function render(d){
   if(d.mode===0){
     const r=d.rep;
     if(!r.n){ out.innerHTML='<div class="hero-val warn" style="font-size:32px">0 REPS</div><div class="sub">Min depth: 10 cm</div>'; return; }
-    const lossCls=r.loss>=20?'bad':(r.loss>=10?'warn':'good');
+    let bestIdx=0, maxDrop=0;
+    for(let i=0;i<r.list.length;i++){
+      if(r.list[i]>=r.list[bestIdx]) bestIdx=i;
+      const dr=r.best>0?Math.max(0,(r.best-r.list[i])/r.best*100):0;
+      if(dr>maxDrop) maxDrop=dr;
+    }
+    const over10=(r.loss>=10||maxDrop>=10);
+    const lossCls=r.loss>=10?'bad':'good';
+    const banner=over10
+      ? '<div class="vl-banner vl-over">OVER 10% VELOCITY LOSS (Last -'+r.loss.toFixed(1)+'% vs Best)</div>'
+      : '<div class="vl-banner vl-ok">UNDER 10% LOSS (Last -'+r.loss.toFixed(1)+'% vs Best)</div>';
     let rows='';
     for(let i=0;i<r.list.length;i++){
       const mv=r.list[i], pk=r.pkList[i]||0;
       const drop=r.best>0?Math.max(0,(r.best-mv)/r.best*100):0;
-      const c=drop>=20?'bad':(drop>=10?'warn':'good');
-      rows+='<tr><td>R'+(i+1)+'</td><td><b>'+mv.toFixed(2)+'</b></td><td>'+pk.toFixed(2)+'</td><td class="'+c+'">-'+drop.toFixed(0)+'%</td></tr>';
+      const isBest=(i===bestIdx);
+      const isOver=(drop>=10);
+      const c=isOver?'bad':'good';
+      const tag=isBest?'<span class="tag-best">BEST</span>':'';
+      rows+='<tr'+(isOver?' class="row-over"':'')+'><td>R'+(i+1)+tag+'</td><td><b>'+mv.toFixed(2)+'</b></td><td>'+pk.toFixed(2)+'</td><td class="'+c+'">'+(isBest?'0%':'-'+(drop<0.5?'0':drop.toFixed(0))+'%')+'</td></tr>';
     }
-    out.innerHTML='<div class="hero-label">Barbell Set '+d.set+' ('+r.n+' Reps) — Best Mean Vel</div>'+
+    out.innerHTML=banner+
+      '<div class="hero-label">Barbell Set '+d.set+' ('+r.n+' Reps) — Best Mean Vel</div>'+
       '<div class="hero-val">'+r.best.toFixed(2)+' <span style="font-size:18px">m/s</span></div>'+
       '<div class="stats">'+
         '<div class="stat"><div class="k">Set Avg</div><div class="v">'+r.avg.toFixed(2)+' m/s</div></div>'+
-        '<div class="stat"><div class="k">Vel Loss</div><div class="v '+lossCls+'">'+r.loss.toFixed(1)+'%</div></div>'+
+        '<div class="stat"><div class="k">Loss (vs Best)</div><div class="v '+lossCls+'">-'+r.loss.toFixed(1)+'%</div></div>'+
         '<div class="stat"><div class="k">Peak Accel</div><div class="v">'+r.acc.toFixed(1)+' m/s²</div></div>'+
         '<div class="stat"><div class="k">Last ROM</div><div class="v">'+r.rom.toFixed(0)+' cm</div></div>'+
         '<div class="stat"><div class="k">Conc Time</div><div class="v">'+r.concMs.toFixed(0)+' ms</div></div>'+
         '<div class="stat"><div class="k">Ecc Time</div><div class="v">'+r.eccMs.toFixed(0)+' ms</div></div>'+
       '</div>'+
-      '<table class="tbl"><thead><tr><th>Rep</th><th>Mean (m/s)</th><th>Peak (m/s)</th><th>Drop</th></tr></thead><tbody>'+rows+'</tbody></table>';
+      '<table class="tbl"><thead><tr><th>Rep</th><th>Mean (m/s)</th><th>Peak (m/s)</th><th>vs Best</th></tr></thead><tbody>'+rows+'</tbody></table>'+
+      expButtonsHtml();
   } else if(d.mode===1){
     const j=d.jump;
     if(!j.n){ out.innerHTML='<div class="hero-val warn" style="font-size:32px">0 JUMPS</div><div class="sub">Stand still before jumping</div>'; return; }
@@ -121,7 +344,8 @@ function render(d){
         '<div class="stat"><div class="k">Takeoff Vel</div><div class="v">'+j.toVel.toFixed(2)+' m/s</div></div>'+
         '<div class="stat"><div class="k">Peak Vel</div><div class="v">'+j.pkVel.toFixed(2)+' m/s</div></div>'+
       '</div>'+
-      '<table class="tbl"><thead><tr><th>Jump</th><th>Height</th><th>% Best</th></tr></thead><tbody>'+rows+'</tbody></table>';
+      '<table class="tbl"><thead><tr><th>Jump</th><th>Height</th><th>% Best</th></tr></thead><tbody>'+rows+'</tbody></table>'+
+      expButtonsHtml();
   } else if(d.mode===2){
     const h=d.hurdle;
     if(!h||!h.valid||!h.n){ out.innerHTML='<div class="hero-val warn" style="font-size:32px">0 HOPS</div><div class="sub">Hop over hurdles &amp; land</div>'; return; }
@@ -137,21 +361,29 @@ function render(d){
         '<div class="stat"><div class="k">Mean GCT</div><div class="v">'+h.meanGct.toFixed(0)+' ms</div></div>'+
         '<div class="stat"><div class="k">Last Height</div><div class="v">'+h.height.toFixed(1)+' cm</div></div>'+
       '</div>'+
-      '<table class="tbl"><thead><tr><th>Hop</th><th>GCT</th><th>RSI</th></tr></thead><tbody>'+rows+'</tbody></table>';
+      '<table class="tbl"><thead><tr><th>Hop</th><th>GCT</th><th>RSI</th></tr></thead><tbody>'+rows+'</tbody></table>'+
+      expButtonsHtml();
   } else if(d.mode===3){
     const s=d.sprint;
     const g=d.gates;
     let gateHtml='';
+    const movStart=!!(s&&s.fromStill);
     if(g&&g.n>=2){
       let grows='';
-      for(let i=0;i<g.splits.length;i++) grows+='<tr><td>Split '+(i+1)+'</td><td><b>'+g.splits[i].toFixed(3)+' s</b></td></tr>';
+      for(let i=0;i<g.splits.length;i++){
+        const lbl=movStart
+          ? (i===0?'0 → Gate 1':'Gate '+i+' → Gate '+(i+1))
+          : ('Split '+(i+1));
+        grows+='<tr><td>'+lbl+'</td><td><b>'+g.splits[i].toFixed(3)+' s</b></td></tr>';
+      }
+      const totLbl=movStart?'0 → Finish':'Total';
       gateHtml='<table class="tbl"><thead><tr><th>Gate Split</th><th>Time</th></tr></thead><tbody>'+grows+
-        '<tr><td><b>Total</b></td><td class="good"><b>'+g.total.toFixed(3)+' s</b></td></tr></tbody></table>';
+        '<tr><td><b>'+totLbl+'</b></td><td class="good"><b>'+g.total.toFixed(3)+' s</b></td></tr></tbody></table>';
     } else if(g&&g.n===1){
       gateHtml='<div class="sub" style="margin-top:10px">1 gate hit — need 2+ gates for split</div>';
     }
     if(!s.valid||!s.n){
-      if(gateHtml){ out.innerHTML='<div class="hero-label">Timing Gates — Total</div><div class="hero-val">'+g.total.toFixed(3)+' <span style="font-size:18px">s</span></div>'+gateHtml; return; }
+      if(gateHtml){ out.innerHTML='<div class="hero-label">Timing Gates — Total</div><div class="hero-val">'+g.total.toFixed(3)+' <span style="font-size:18px">s</span></div>'+gateHtml+expButtonsHtml(); return; }
       out.innerHTML='<div class="hero-val warn" style="font-size:32px">0 STEPS</div><div class="sub">Min 4 sprint steps</div>';
       return;
     }
@@ -166,7 +398,7 @@ function render(d){
         '<div class="stat"><div class="k">Last Step</div><div class="v">'+s.last.toFixed(0)+' ms</div></div>'+
         '<div class="stat"><div class="k">Run Time</div><div class="v">'+s.durS.toFixed(2)+' s</div></div>'+
         '<div class="stat"><div class="k">Total Steps</div><div class="v">'+s.n+'</div></div>'+
-      '</div>'+gateHtml;
+      '</div>'+gateHtml+expButtonsHtml();
   } else if(d.mode===4){
     const blk=d.block, g=d.gates;
     if(!blk||!blk.valid){ out.innerHTML='<div class="hero-val warn" style="font-size:32px">NO START</div><div class="sub">Hold SET still 0.3s, then explode out!</div>'; return; }
@@ -179,29 +411,51 @@ function render(d){
       }
       gateHtml='<table class="tbl"><thead><tr><th>Block Split</th><th>Time</th></tr></thead><tbody>'+grows+
         '<tr><td><b>0 → Finish</b></td><td class="good"><b>'+g.total.toFixed(3)+' s</b></td></tr></tbody></table>';
+    } else {
+      gateHtml='<div class="sub" style="margin-top:10px;color:#facc15">No timing gate signal received (Ch 1)</div>';
     }
     let srows='';
     for(let i=0;i<blk.gct.length;i++){
-      srows+='<tr><td>S'+(i+1)+'</td><td><b>'+blk.gct[i].toFixed(0)+' ms</b></td><td>'+blk.ang[i].toFixed(0)+'°</td></tr>';
+      const r=(blk.rate&&blk.rate[i]>0)?(blk.rate[i].toFixed(2)+' Hz'):'—';
+      srows+='<tr><td>S'+(i+1)+'</td><td><b>'+blk.gct[i].toFixed(0)+' ms</b></td><td>'+r+'</td><td>'+blk.ang[i].toFixed(0)+'°</td></tr>';
     }
-    const hero=gateHtml
-      ? '<div class="hero-label">Block Start '+d.set+' — 0 → Finish</div><div class="hero-val">'+g.total.toFixed(3)+' <span style="font-size:18px">s</span></div>'
-      : '<div class="hero-label">Block Start '+d.set+' — Peak Drive</div><div class="hero-val">'+blk.peak.toFixed(1)+' <span style="font-size:18px">m/s²</span></div>';
+    const sr=(blk.strideRate||0);
+    const hasGates=(g&&g.n>=2);
+    const hero=hasGates
+      ? '<div class="hero-label">Block Start '+d.set+' ('+blk.n+' Steps) — 0 → Finish</div><div class="hero-val">'+g.total.toFixed(3)+' <span style="font-size:18px">s</span></div>'
+      : '<div class="hero-label">Block Start '+d.set+' ('+blk.n+' Steps) — Peak Drive</div><div class="hero-val">'+blk.peak.toFixed(1)+' <span style="font-size:18px">m/s²</span></div>';
     out.innerHTML=hero+
       '<div class="stats">'+
         '<div class="stat"><div class="k">Peak Drive</div><div class="v good">'+blk.peak.toFixed(1)+' m/s²</div></div>'+
+        '<div class="stat"><div class="k">Stride Rate</div><div class="v">'+(sr>0?sr.toFixed(2)+' Hz':'—')+'</div></div>'+
         '<div class="stat"><div class="k">Set Angle</div><div class="v">'+blk.setPitch.toFixed(0)+'°</div></div>'+
+        '<div class="stat"><div class="k">Steps</div><div class="v">'+blk.n+'</div></div>'+
       '</div>'+gateHtml+
-      (srows?'<table class="tbl"><thead><tr><th>Step</th><th>GCT</th><th>Drive Angle</th></tr></thead><tbody>'+srows+'</tbody></table>':'');
+      (srows?'<table class="tbl"><thead><tr><th>Step</th><th>GCT</th><th>Rate</th><th>Drive Angle</th></tr></thead><tbody>'+srows+'</tbody></table>':'')+
+      expButtonsHtml();
   }
 }
-async function poll(){
-  try{
-    const r=await fetch('/status');
-    if(r.ok) render(await r.json());
-  }catch(e){}
+
+function schedulePoll(ms){
+  if(pollTimer) clearTimeout(pollTimer);
+  pollTimer=setTimeout(poll,ms);
 }
-setInterval(poll, 700);
+
+async function poll(){
+  if(polling||cmdBusy){ schedulePoll(150); return; }
+  polling=true;
+  let nextMs=700;
+  try{
+    const r=await fetch('/status?_='+Date.now(),{cache:'no-store'});
+    if(r.ok){
+      const d=await r.json();
+      render(d);
+      if(d.state===1) nextMs=250;
+    }
+  }catch(e){}
+  polling=false;
+  schedulePoll(nextMs);
+}
 poll();
 </script>
 </body>

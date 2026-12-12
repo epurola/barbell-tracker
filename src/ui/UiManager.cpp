@@ -15,14 +15,14 @@ namespace
     Seeed_GFX display;
     // Shared reset is already handled by Board_XIAO_1inch47_Touch_Display; pass -1 for touch RST.
     Touch_AXS5106L touch(-1, vbt::ui::UiManager::PIN_TOUCH_IRQ, Wire, 172, 320);
-    constexpr uint16_t COLOR_BG          = TFT_DARKGREY;
-    constexpr uint16_t COLOR_CARD        = 0x18E3; // Dark slate
+    constexpr uint16_t COLOR_BG          = TFT_BLACK; // Pure black for max outdoor contrast
+    constexpr uint16_t COLOR_CARD        = 0x10A3;    // Deep midnight slate
     constexpr uint16_t COLOR_ACCENT      = TFT_CYAN;
-    constexpr uint16_t COLOR_START_BTN   = 0x03E0; // Dark green
-    constexpr uint16_t COLOR_STOP_BG     = 0x3800; // Dark red
+    constexpr uint16_t COLOR_START_BTN   = 0x0520;    // Vibrant green
+    constexpr uint16_t COLOR_STOP_BG     = 0xA000;    // Crisp bold red
     constexpr uint16_t COLOR_TEXT        = TFT_WHITE;
-    constexpr uint16_t COLOR_MUTED       = 0xBDF7; // Silver/gray
-    constexpr uint16_t COLOR_GOOD        = TFT_GREEN;
+    constexpr uint16_t COLOR_MUTED       = 0xDEFB;    // Bright crisp silver
+    constexpr uint16_t COLOR_GOOD        = 0x2FE8;    // Bright lime-green
     constexpr uint16_t COLOR_WARN        = TFT_YELLOW;
     constexpr int16_t SCREEN_W           = 172;
     constexpr int16_t SCREEN_H           = 320;
@@ -34,10 +34,10 @@ namespace
         switch (mode)
         {
             case vbt::ActivityMode::BarbellVbt:    return "BARBELL";
-            case vbt::ActivityMode::StandingJump:  return "STANDING JUMP";
-            case vbt::ActivityMode::HurdleContact: return "HURDLE HOPS";
+            case vbt::ActivityMode::StandingJump:  return "JUMP";
+            case vbt::ActivityMode::HurdleContact: return "HURDLES";
             case vbt::ActivityMode::SprintContact: return "SPRINT";
-            case vbt::ActivityMode::BlockStart:    return "BLOCK START";
+            case vbt::ActivityMode::BlockStart:    return "BLOCKS";
             default:                               return "UNKNOWN";
         }
     }
@@ -46,11 +46,11 @@ namespace
     {
         switch (mode)
         {
-            case vbt::ActivityMode::BarbellVbt:    return "VBT";
+            case vbt::ActivityMode::BarbellVbt:    return "Barbell VBT";
             case vbt::ActivityMode::StandingJump:  return "CNS Readiness CMJ";
             case vbt::ActivityMode::HurdleContact: return "Plyo GCT & RSI";
-            case vbt::ActivityMode::SprintContact: return "GCT, Freq & Asymmetry";
-            case vbt::ActivityMode::BlockStart:    return "First 8 Steps GCT";
+            case vbt::ActivityMode::SprintContact: return "GCT, Freq & Asym";
+            case vbt::ActivityMode::BlockStart:    return "First 16 Steps";
             default:                               return "";
         }
     }
@@ -59,8 +59,8 @@ namespace
     {
         switch (mode)
         {
-            case vbt::ActivityMode::BarbellVbt: return "Mount: Barbell / Collar";
-            default:                            return "Mount: Waist / Belt";
+            case vbt::ActivityMode::BarbellVbt: return "Mount: Barbell";
+            default:                            return "Mount: Lower Back";
         }
     }
 }
@@ -76,6 +76,24 @@ namespace vbt::ui
     void UiManager::stopWebUI()
     {
         webUi_.end();
+        forceRedraw_ = true;
+    }
+
+    void UiManager::enterHeadlessMode()
+    {
+        if (!webUi_.isRunning())
+        {
+            webUi_.begin();
+        }
+        headlessMode_ = true;
+        display.fillScreen(TFT_BLACK);
+        digitalWrite(PIN_LCD_BL, LOW);
+    }
+
+    void UiManager::exitHeadlessMode()
+    {
+        headlessMode_ = false;
+        digitalWrite(PIN_LCD_BL, HIGH);
         forceRedraw_ = true;
     }
 
@@ -130,12 +148,16 @@ namespace vbt::ui
             case SessionState::Recording:    vbt::runtime::requestStopSession(); break;
             case SessionState::ResultsReady: vbt::runtime::requestNextSet(); break;
         }
-        
-        forceRedraw_ = true;
     }
 
     void UiManager::handleSecondaryAction(SessionState state)
     {
+        if (headlessMode_)
+        {
+            exitHeadlessMode();
+            return;
+        }
+
         switch (state)
         {
             case SessionState::IdleModeSelect: cycleMode(+1); break;
@@ -143,8 +165,6 @@ namespace vbt::ui
             case SessionState::Recording:
             case SessionState::ResultsReady:   vbt::runtime::requestModeSelect(); break;
         }
-
-        forceRedraw_ = true;
     }
 
     void UiManager::pollButtons()
@@ -215,9 +235,17 @@ namespace vbt::ui
                 cycleMode(-1);
                 return;
             }
-            if (std::abs(dx) < 20 && std::abs(dy) < 20 && touchLastY_ >= 210)
+            if (std::abs(dx) < 20 && std::abs(dy) < 20)
             {
-                handlePrimaryAction(state);
+                if (isSettingsCard())
+                {
+                    if (touchLastY_ >= 250) enterHeadlessMode();
+                    else if (touchLastY_ >= 190) handlePrimaryAction(state);
+                }
+                else if (touchLastY_ >= 210)
+                {
+                    handlePrimaryAction(state);
+                }
             }
         }
         else if (state == SessionState::ResultsReady)
@@ -235,12 +263,27 @@ namespace vbt::ui
         webUi_.update();
         pollButtons();
         const SessionState state = vbt::runtime::activeSessionState();
+
+        // In full Headless Mode, keep the screen & touch completely off (Phone Web UI + USR1/USR2 active).
+        if (headlessMode_)
+        {
+            return;
+        }
+
         pollTouch(state);
 
         // Keep selectedMode_ synced if a session was started remotely from the Phone Web UI.
         if (state != SessionState::IdleModeSelect)
         {
             selectedMode_ = vbt::runtime::activeActivityMode();
+        }
+
+        // Clear screen & turn off backlight 800 ms after entering Recording so the green GO! flash is clearly visible first.
+        if (state == SessionState::Recording && !recordingBlOff_ && (millis() - recordingStartedMs_ >= 800))
+        {
+            display.fillScreen(TFT_BLACK);
+            digitalWrite(PIN_LCD_BL, LOW);
+            recordingBlOff_ = true;
         }
 
         if (!forceRedraw_ && state == lastRenderedState_ && selectedCard_ == lastRenderedCard_) return;
@@ -260,7 +303,10 @@ namespace vbt::ui
                 digitalWrite(PIN_LCD_BL, HIGH);
                 break;
             case SessionState::Recording:
-                digitalWrite(PIN_LCD_BL, LOW);
+                renderRecordingScreen();
+                digitalWrite(PIN_LCD_BL, HIGH);
+                recordingStartedMs_ = millis();
+                recordingBlOff_ = false;
                 break;
             case SessionState::ResultsReady:
                 renderResultsScreen(vbt::runtime::latestActivityResult());
@@ -280,32 +326,28 @@ namespace vbt::ui
             display.fillCircle(cx, 18, 4, color);
         }
 
-        display.fillRoundRect(10, 34, SCREEN_W - 20, 170, 12, COLOR_CARD);
-        display.drawRoundRect(10, 34, SCREEN_W - 20, 170, 12, COLOR_ACCENT);
+        display.fillRoundRect(10, 34, SCREEN_W - 20, 174, 12, COLOR_CARD);
+        display.drawRoundRect(10, 34, SCREEN_W - 20, 174, 12, COLOR_ACCENT);
         display.setTextColor(COLOR_ACCENT, COLOR_CARD);
         display.setTextSize(1);
-        display.drawCentreString("< SWIPE OR USR2 >", SCREEN_W / 2, 48, 1);
+        display.drawCentreString("< SWIPE / USR2 >", SCREEN_W / 2, 44, 2);
         display.setTextColor(COLOR_TEXT, COLOR_CARD);
-        display.setTextSize(2);
-        display.drawCentreString(modeTitle(selectedMode_), SCREEN_W / 2, 84, 1);
+        display.drawCentreString(modeTitle(selectedMode_), SCREEN_W / 2, 74, 4);
         display.setTextColor(COLOR_MUTED, COLOR_CARD);
-        display.setTextSize(1);
-        display.drawCentreString(modeSubtitle(selectedMode_), SCREEN_W / 2, 128, 1);
-        display.drawCentreString(modeMountHint(selectedMode_), SCREEN_W / 2, 152, 1);
+        display.drawCentreString(modeSubtitle(selectedMode_), SCREEN_W / 2, 114, 2);
+        display.drawCentreString(modeMountHint(selectedMode_), SCREEN_W / 2, 142, 2);
 
         if (webUi_.isRunning())
         {
             display.setTextColor(COLOR_GOOD, COLOR_CARD);
-            display.drawCentreString("WIFI ON: vbt.local", SCREEN_W / 2, 180, 1);
+            display.drawCentreString("WIFI: vbt.local", SCREEN_W / 2, 174, 2);
         }
 
-        display.fillRoundRect(14, 225, SCREEN_W - 28, 65, 10, COLOR_START_BTN);
-        display.drawRoundRect(14, 225, SCREEN_W - 28, 65, 10, COLOR_GOOD);
+        display.fillRoundRect(14, 224, SCREEN_W - 28, 68, 10, COLOR_START_BTN);
+        display.drawRoundRect(14, 224, SCREEN_W - 28, 68, 10, COLOR_GOOD);
         display.setTextColor(COLOR_TEXT, COLOR_START_BTN);
-        display.setTextSize(2);
-        display.drawCentreString("START", SCREEN_W / 2, 242, 1);
-        display.setTextSize(1);
-        display.drawCentreString("TAP OR PRESS USR1", SCREEN_W / 2, 268, 1);
+        display.drawCentreString("START", SCREEN_W / 2, 234, 4);
+        display.drawCentreString("TAP OR USR1", SCREEN_W / 2, 266, 2);
     }
 
     void UiManager::renderSettingsCard()
@@ -321,43 +363,48 @@ namespace vbt::ui
 
         const bool wifiOn = webUi_.isRunning();
 
-        display.fillRoundRect(10, 34, SCREEN_W - 20, 170, 12, COLOR_CARD);
-        display.drawRoundRect(10, 34, SCREEN_W - 20, 170, 12, wifiOn ? COLOR_GOOD : COLOR_ACCENT);
+        display.fillRoundRect(10, 30, SCREEN_W - 20, 152, 12, COLOR_CARD);
+        display.drawRoundRect(10, 30, SCREEN_W - 20, 152, 12, wifiOn ? COLOR_GOOD : COLOR_ACCENT);
         display.setTextColor(COLOR_ACCENT, COLOR_CARD);
         display.setTextSize(1);
-        display.drawCentreString("< SWIPE OR USR2 >", SCREEN_W / 2, 48, 1);
+        display.drawCentreString("< SWIPE / USR2 >", SCREEN_W / 2, 38, 2);
         display.setTextColor(COLOR_TEXT, COLOR_CARD);
-        display.setTextSize(2);
-        display.drawCentreString("SETTINGS", SCREEN_W / 2, 74, 1);
-        display.setTextSize(1);
+        display.drawCentreString("SETTINGS", SCREEN_W / 2, 62, 4);
 
         if (wifiOn)
         {
             display.setTextColor(COLOR_GOOD, COLOR_CARD);
-            display.drawCentreString("PHONE WEB UI: ON", SCREEN_W / 2, 114, 1);
+            display.drawCentreString("WEB UI: ON", SCREEN_W / 2, 94, 2);
             display.setTextColor(COLOR_TEXT, COLOR_CARD);
-            display.drawCentreString("WiFi: VBT-Tracker", SCREEN_W / 2, 138, 1);
-            display.drawCentreString("Pass: 12345678", SCREEN_W / 2, 156, 1);
+            display.drawCentreString("VBT-Tracker", SCREEN_W / 2, 118, 2);
+            display.drawCentreString("Pass: 12345678", SCREEN_W / 2, 138, 2);
             display.setTextColor(COLOR_ACCENT, COLOR_CARD);
-            display.drawCentreString("http://vbt.local", SCREEN_W / 2, 176, 1);
+            display.drawCentreString("http://vbt.local", SCREEN_W / 2, 158, 2);
         }
         else
         {
             display.setTextColor(COLOR_MUTED, COLOR_CARD);
-            display.drawCentreString("PHONE WEB UI: OFF", SCREEN_W / 2, 120, 1);
-            display.drawCentreString("Wi-Fi radio powered off", SCREEN_W / 2, 148, 1);
-            display.drawCentreString("Max battery life", SCREEN_W / 2, 168, 1);
+            display.drawCentreString("WEB UI: OFF", SCREEN_W / 2, 100, 2);
+            display.drawCentreString("Wi-Fi radio off", SCREEN_W / 2, 128, 2);
+            display.drawCentreString("Max battery life", SCREEN_W / 2, 152, 2);
         }
 
+        // Button 1: Toggle Phone Wi-Fi
         const uint16_t btnBg = wifiOn ? COLOR_STOP_BG : COLOR_START_BTN;
         const uint16_t btnBorder = wifiOn ? COLOR_WARN : COLOR_GOOD;
-        display.fillRoundRect(14, 225, SCREEN_W - 28, 65, 10, btnBg);
-        display.drawRoundRect(14, 225, SCREEN_W - 28, 65, 10, btnBorder);
+        display.fillRoundRect(14, 192, SCREEN_W - 28, 52, 10, btnBg);
+        display.drawRoundRect(14, 192, SCREEN_W - 28, 52, 10, btnBorder);
         display.setTextColor(COLOR_TEXT, btnBg);
-        display.setTextSize(2);
-        display.drawCentreString(wifiOn ? "TURN OFF" : "TURN ON", SCREEN_W / 2, 242, 1);
-        display.setTextSize(1);
-        display.drawCentreString("TAP OR PRESS USR1", SCREEN_W / 2, 268, 1);
+        display.drawCentreString(wifiOn ? "TURN OFF" : "TURN ON", SCREEN_W / 2, 198, 4);
+        display.drawCentreString("WIFI (USR1)", SCREEN_W / 2, 224, 2);
+
+        // Button 2: Full Headless Mode (Screen OFF + Phone Wi-Fi ON)
+        display.fillRoundRect(14, 252, SCREEN_W - 28, 54, 10, COLOR_CARD);
+        display.drawRoundRect(14, 252, SCREEN_W - 28, 54, 10, COLOR_ACCENT);
+        display.setTextColor(COLOR_ACCENT, COLOR_CARD);
+        display.drawCentreString("HEADLESS", SCREEN_W / 2, 258, 4);
+        display.setTextColor(COLOR_MUTED, COLOR_CARD);
+        display.drawCentreString("SCREEN OFF + WIFI", SCREEN_W / 2, 286, 2);
     }
 
     void UiManager::renderCalibratingScreen()
@@ -365,31 +412,27 @@ namespace vbt::ui
         display.fillScreen(COLOR_BG);
         display.drawRoundRect(10, 40, SCREEN_W - 20, 240, 12, COLOR_WARN);
         display.setTextColor(COLOR_WARN, COLOR_BG);
-        display.setTextSize(2);
-        display.drawCentreString("HOLD STILL", SCREEN_W / 2, 110, 1);
-        display.setTextColor(COLOR_TEXT, COLOR_BG);
         display.setTextSize(1);
-        display.drawCentreString("Calibrating IMU (1s)...", SCREEN_W / 2, 155, 1);
-        display.drawCentreString("Do not move sensor", SCREEN_W / 2, 180, 1);
+        display.drawCentreString("HOLD STILL", SCREEN_W / 2, 102, 4);
+        display.setTextColor(COLOR_TEXT, COLOR_BG);
+        display.drawCentreString("Calibrating (1s)", SCREEN_W / 2, 152, 2);
+        display.drawCentreString("Do not move", SCREEN_W / 2, 180, 2);
     }
 
     void UiManager::renderRecordingScreen()
     {
-        display.fillScreen(COLOR_STOP_BG);
-        display.setTextColor(COLOR_GOOD, COLOR_STOP_BG);
-        display.setTextSize(2);
-        display.drawCentreString("RECORDING", SCREEN_W / 2, 40, 1);
-        display.setTextColor(COLOR_TEXT, COLOR_STOP_BG);
+        display.fillScreen(COLOR_START_BTN);
+        display.setTextColor(COLOR_TEXT, COLOR_START_BTN);
         display.setTextSize(1);
-        display.drawCentreString(modeTitle(selectedMode_), SCREEN_W / 2, 80, 1);
-        display.fillRoundRect(14, 125, SCREEN_W - 28, 120, 10, COLOR_BG);
-        display.drawRoundRect(14, 125, SCREEN_W - 28, 120, 10, COLOR_WARN);
-        display.setTextColor(COLOR_WARN, COLOR_BG);
-        display.drawCentreString("SCREEN FROZEN", SCREEN_W / 2, 148, 1);
-        display.drawCentreString("500 Hz IMU ACTIVE", SCREEN_W / 2, 168, 1);
+        display.drawCentreString("GO!", SCREEN_W / 2, 46, 4);
+        display.drawCentreString("RECORDING", SCREEN_W / 2, 86, 4);
+        display.drawCentreString(modeTitle(selectedMode_), SCREEN_W / 2, 128, 2);
+        display.fillRoundRect(14, 166, SCREEN_W - 28, 92, 10, COLOR_BG);
+        display.drawRoundRect(14, 166, SCREEN_W - 28, 92, 10, COLOR_GOOD);
+        display.setTextColor(COLOR_GOOD, COLOR_BG);
+        display.drawCentreString("500 Hz ACTIVE", SCREEN_W / 2, 184, 2);
         display.setTextColor(COLOR_TEXT, COLOR_BG);
-        display.drawCentreString("Press USR1 button", SCREEN_W / 2, 198, 1);
-        display.drawCentreString("when set is done", SCREEN_W / 2, 216, 1);
+        display.drawCentreString("Press USR1 to stop", SCREEN_W / 2, 218, 2);
     }
 
     void UiManager::renderResultsScreen(const ActivityOutput& result)
@@ -426,24 +469,38 @@ namespace vbt::ui
             display.drawCentreString("Mode skeleton ready", SCREEN_W / 2, 130, 1);
         }
 
-        display.fillRoundRect(6, 262, 78, 50, 8, COLOR_START_BTN);
+        display.fillRoundRect(6, 262, 78, 52, 8, COLOR_START_BTN);
         display.setTextColor(COLOR_TEXT, COLOR_START_BTN);
         display.setTextSize(1);
-        display.drawCentreString("NEXT SET", 45, 275, 1);
-        display.drawCentreString("(USR1)", 45, 291, 1);
-        display.fillRoundRect(88, 262, 78, 50, 8, COLOR_CARD);
+        display.drawCentreString("NEXT SET", 45, 270, 2);
+        display.drawCentreString("(USR1)", 45, 294, 1);
+        display.fillRoundRect(88, 262, 78, 52, 8, COLOR_CARD);
         display.setTextColor(COLOR_MUTED, COLOR_CARD);
-        display.drawCentreString("MODES", 127, 275, 1);
-        display.drawCentreString("(USR2)", 127, 291, 1);
+        display.drawCentreString("MODES", 127, 270, 2);
+        display.drawCentreString("(USR2)", 127, 294, 1);
     }
 
     void UiManager::renderBarbellResults(const ActivityOutput& result)
     {
         char buf[36];
-        display.setTextColor(COLOR_ACCENT, COLOR_BG);
+        const bool over10 = (result.rep.rep_number > 0 && result.rep.velocity_loss_percent >= 10.0f);
         display.setTextSize(1);
-        snprintf(buf, sizeof(buf), "SET %lu (%lu REPS) LOSS %.0f%%", static_cast<unsigned long>(result.set_number), static_cast<unsigned long>(result.rep.rep_number), result.rep.velocity_loss_percent);
-        display.drawCentreString(buf, SCREEN_W / 2, 10, 1);
+        if (over10)
+        {
+            display.fillRect(0, 0, SCREEN_W, 24, COLOR_STOP_BG);
+            display.setTextColor(COLOR_TEXT, COLOR_STOP_BG);
+            snprintf(buf, sizeof(buf), "LOSS -%.0f%% (>10%%!)", result.rep.velocity_loss_percent);
+            display.drawCentreString(buf, SCREEN_W / 2, 4, 2);
+        }
+        else
+        {
+            display.setTextColor(COLOR_ACCENT, COLOR_BG);
+            snprintf(buf, sizeof(buf), "SET %lu (%luR) -%.0f%%",
+                static_cast<unsigned long>(result.set_number),
+                static_cast<unsigned long>(result.rep.rep_number),
+                result.rep.velocity_loss_percent);
+            display.drawCentreString(buf, SCREEN_W / 2, 6, 2);
+        }
 
         if (result.rep.rep_number == 0)
         {
@@ -451,34 +508,50 @@ namespace vbt::ui
             display.setTextSize(2);
             display.drawCentreString("0 REPS", SCREEN_W / 2, 100, 1);
             display.setTextSize(1);
-            display.drawCentreString("Min depth: 15 cm", SCREEN_W / 2, 140, 1);
+            display.drawCentreString("Min depth: 10 cm", SCREEN_W / 2, 140, 2);
             return;
         }
 
-        display.fillRoundRect(8, 26, SCREEN_W - 16, 84, 8, COLOR_CARD);
+        display.fillRoundRect(8, 26, SCREEN_W - 16, 86, 8, COLOR_CARD);
         display.setTextColor(COLOR_MUTED, COLOR_CARD);
         display.setTextSize(1);
-        display.drawCentreString("BEST MEAN VEL (m/s)", SCREEN_W / 2, 32, 1);
+        display.drawCentreString("BEST VEL (m/s)", SCREEN_W / 2, 30, 2);
         display.setTextColor(COLOR_GOOD, COLOR_CARD);
         display.setTextSize(3);
-
         snprintf(buf, sizeof(buf), "%.2f", result.rep.best_mean_velocity_mps);
-        display.drawCentreString(buf, SCREEN_W / 2, 50, 1);
+        display.drawCentreString(buf, SCREEN_W / 2, 52, 1);
         display.setTextColor(COLOR_TEXT, COLOR_CARD);
         display.setTextSize(1);
-        snprintf(buf, sizeof(buf), "AVG:%.2f PK:%.2f ROM:%.0fcm", result.rep.set_mean_velocity_mps, result.rep.peak_concentric_velocity_mps, result.rep.range_of_motion_m * 100.0f);
-        display.drawCentreString(buf, SCREEN_W / 2, 92, 1);
-        display.setTextColor(COLOR_TEXT, COLOR_BG);
+        snprintf(buf, sizeof(buf), "AVG:%.2f ROM:%.0fcm",
+            result.rep.set_mean_velocity_mps,
+            result.rep.range_of_motion_m * 100.0f);
+        display.drawCentreString(buf, SCREEN_W / 2, 90, 2);
 
         const uint32_t count = result.rep.rep_number < RepMetrics::MAX_SET_REPS ? result.rep.rep_number : RepMetrics::MAX_SET_REPS;
+        const float bestVel = result.rep.best_mean_velocity_mps;
 
         for (uint32_t i = 0; i < count; ++i)
         {
-            const int16_t col = (i % 2 == 0) ? 12 : 94;
-            const int16_t row = 120 + static_cast<int16_t>(i / 2) * 26;
-            snprintf(buf, sizeof(buf), "R%lu: %.2f", static_cast<unsigned long>(i + 1), result.rep.rep_mean_velocity_mps[i]);
-            display.drawString(buf, col, row);
+            const int16_t col = (i % 2 == 0) ? 10 : 92;
+            const int16_t row = 120 + static_cast<int16_t>(i / 2) * 27;
+            const float v = result.rep.rep_mean_velocity_mps[i];
+            const float dropPct = (bestVel > 0.001f) ? (100.0f * (bestVel - v) / bestVel) : 0.0f;
+            if (dropPct >= 10.0f)
+            {
+                display.setTextColor(TFT_RED, COLOR_BG);
+            }
+            else if (dropPct <= 0.5f)
+            {
+                display.setTextColor(COLOR_GOOD, COLOR_BG);
+            }
+            else
+            {
+                display.setTextColor(COLOR_TEXT, COLOR_BG);
+            }
+            snprintf(buf, sizeof(buf), "R%lu: %.2f", static_cast<unsigned long>(i + 1), v);
+            display.drawString(buf, col, row, 2);
         }
+        display.setTextColor(COLOR_TEXT, COLOR_BG);
     }
 
     void UiManager::renderJumpResults(const ActivityOutput& result)
@@ -486,8 +559,10 @@ namespace vbt::ui
         char buf[36];
         display.setTextColor(COLOR_ACCENT, COLOR_BG);
         display.setTextSize(1);
-        snprintf(buf, sizeof(buf), "JUMP SET %lu (%lu JUMPS)", static_cast<unsigned long>(result.set_number), static_cast<unsigned long>(result.jump.jump_number));
-        display.drawCentreString(buf, SCREEN_W / 2, 10, 1);
+        snprintf(buf, sizeof(buf), "JUMP %lu (%lu JUMPS)",
+            static_cast<unsigned long>(result.set_number),
+            static_cast<unsigned long>(result.jump.jump_number));
+        display.drawCentreString(buf, SCREEN_W / 2, 6, 2);
 
         if (result.jump.jump_number == 0)
         {
@@ -495,33 +570,32 @@ namespace vbt::ui
             display.setTextSize(2);
             display.drawCentreString("0 JUMPS", SCREEN_W / 2, 100, 1);
             display.setTextSize(1);
-            display.drawCentreString("Stand still before jump", SCREEN_W / 2, 140, 1);
+            display.drawCentreString("Stand still first", SCREEN_W / 2, 140, 2);
             return;
         }
 
-        display.fillRoundRect(8, 26, SCREEN_W - 16, 84, 8, COLOR_CARD);
+        display.fillRoundRect(8, 26, SCREEN_W - 16, 86, 8, COLOR_CARD);
         display.setTextColor(COLOR_MUTED, COLOR_CARD);
         display.setTextSize(1);
-        display.drawCentreString("BEST JUMP HEIGHT (cm)", SCREEN_W / 2, 32, 1);
+        display.drawCentreString("BEST JUMP (cm)", SCREEN_W / 2, 30, 2);
         display.setTextColor(COLOR_GOOD, COLOR_CARD);
         display.setTextSize(3);
-
         snprintf(buf, sizeof(buf), "%.1f", result.jump.best_jump_height_cm);
-        display.drawCentreString(buf, SCREEN_W / 2, 50, 1);
+        display.drawCentreString(buf, SCREEN_W / 2, 52, 1);
         display.setTextColor(COLOR_TEXT, COLOR_CARD);
         display.setTextSize(1);
-        snprintf(buf, sizeof(buf), "AVG:%.1fcm  FLIGHT:%.0fms", result.jump.mean_jump_height_cm, result.jump.flight_time_ms);
-
-        display.drawCentreString(buf, SCREEN_W / 2, 92, 1);
+        snprintf(buf, sizeof(buf), "AVG:%.1f FLT:%.0fms",
+            result.jump.mean_jump_height_cm, result.jump.flight_time_ms);
+        display.drawCentreString(buf, SCREEN_W / 2, 90, 2);
         display.setTextColor(COLOR_TEXT, COLOR_BG);
         const uint32_t count = result.jump.jump_number < JumpMetrics::MAX_SET_JUMPS ? result.jump.jump_number : JumpMetrics::MAX_SET_JUMPS;
 
         for (uint32_t i = 0; i < count; ++i)
         {
-            const int16_t col = (i % 2 == 0) ? 12 : 94;
-            const int16_t row = 124 + static_cast<int16_t>(i / 2) * 28;
-            snprintf(buf, sizeof(buf), "J%lu: %.1fcm", static_cast<unsigned long>(i + 1), result.jump.jump_heights_cm[i]);
-            display.drawString(buf, col, row);
+            const int16_t col = (i % 2 == 0) ? 10 : 92;
+            const int16_t row = 124 + static_cast<int16_t>(i / 2) * 32;
+            snprintf(buf, sizeof(buf), "J%lu: %.1f", static_cast<unsigned long>(i + 1), result.jump.jump_heights_cm[i]);
+            display.drawString(buf, col, row, 2);
         }
     }
 
@@ -533,7 +607,7 @@ namespace vbt::ui
         snprintf(buf, sizeof(buf), "HURDLES %lu (%lu HOPS)",
             static_cast<unsigned long>(result.set_number),
             static_cast<unsigned long>(result.hurdle.contact_number));
-        display.drawCentreString(buf, SCREEN_W / 2, 10, 1);
+        display.drawCentreString(buf, SCREEN_W / 2, 6, 2);
 
         if (!result.hurdle.valid || result.hurdle.contact_number == 0)
         {
@@ -541,60 +615,53 @@ namespace vbt::ui
             display.setTextSize(2);
             display.drawCentreString("0 HOPS", SCREEN_W / 2, 100, 1);
             display.setTextSize(1);
-            display.drawCentreString("Hop over hurdles & land", SCREEN_W / 2, 140, 1);
+            display.drawCentreString("Hop & rebound", SCREEN_W / 2, 140, 2);
             return;
         }
 
         // Hero card: Best RSI + Mean RSI & Min GCT
-        display.fillRoundRect(8, 26, SCREEN_W - 16, 84, 8, COLOR_CARD);
+        display.fillRoundRect(8, 26, SCREEN_W - 16, 86, 8, COLOR_CARD);
         display.setTextColor(COLOR_MUTED, COLOR_CARD);
         display.setTextSize(1);
-        display.drawCentreString("BEST RSI (m/s)", SCREEN_W / 2, 32, 1);
+        display.drawCentreString("BEST RSI (m/s)", SCREEN_W / 2, 30, 2);
         display.setTextColor(COLOR_GOOD, COLOR_CARD);
         display.setTextSize(3);
         snprintf(buf, sizeof(buf), "%.2f", result.hurdle.best_rsi);
-        display.drawCentreString(buf, SCREEN_W / 2, 50, 1);
+        display.drawCentreString(buf, SCREEN_W / 2, 52, 1);
         display.setTextColor(COLOR_TEXT, COLOR_CARD);
         display.setTextSize(1);
-        snprintf(buf, sizeof(buf), "AVG:%.2f  MIN:%.0fms",
+        snprintf(buf, sizeof(buf), "AVG:%.2f MIN:%.0fms",
             result.hurdle.mean_rsi, result.hurdle.min_contact_time_ms);
-        display.drawCentreString(buf, SCREEN_W / 2, 92, 1);
+        display.drawCentreString(buf, SCREEN_W / 2, 90, 2);
 
         // 2x2 mini-cards: Mean GCT, Min GCT, Last Height, Last Flight
         display.fillRoundRect(8, 120, 75, 62, 6, COLOR_CARD);
         display.setTextColor(COLOR_MUTED, COLOR_CARD);
-        display.drawCentreString("AVG GCT", 45, 128, 1);
+        display.drawCentreString("AVG GCT", 45, 124, 2);
         display.setTextColor(COLOR_TEXT, COLOR_CARD);
-        display.setTextSize(2);
         snprintf(buf, sizeof(buf), "%.0f", result.hurdle.mean_contact_time_ms);
-        display.drawCentreString(buf, 45, 150, 1);
+        display.drawCentreString(buf, 45, 148, 4);
 
         display.fillRoundRect(89, 120, 75, 62, 6, COLOR_CARD);
         display.setTextColor(COLOR_MUTED, COLOR_CARD);
-        display.setTextSize(1);
-        display.drawCentreString("MIN GCT", 126, 128, 1);
+        display.drawCentreString("MIN GCT", 126, 124, 2);
         display.setTextColor(COLOR_GOOD, COLOR_CARD);
-        display.setTextSize(2);
         snprintf(buf, sizeof(buf), "%.0f", result.hurdle.min_contact_time_ms);
-        display.drawCentreString(buf, 126, 150, 1);
+        display.drawCentreString(buf, 126, 148, 4);
 
         display.fillRoundRect(8, 190, 75, 62, 6, COLOR_CARD);
         display.setTextColor(COLOR_MUTED, COLOR_CARD);
-        display.setTextSize(1);
-        display.drawCentreString("HEIGHT cm", 45, 198, 1);
+        display.drawCentreString("HEIGHT", 45, 194, 2);
         display.setTextColor(COLOR_TEXT, COLOR_CARD);
-        display.setTextSize(2);
         snprintf(buf, sizeof(buf), "%.1f", result.hurdle.jump_height_cm);
-        display.drawCentreString(buf, 45, 220, 1);
+        display.drawCentreString(buf, 45, 218, 4);
 
         display.fillRoundRect(89, 190, 75, 62, 6, COLOR_CARD);
         display.setTextColor(COLOR_MUTED, COLOR_CARD);
-        display.setTextSize(1);
-        display.drawCentreString("FLIGHT ms", 126, 198, 1);
+        display.drawCentreString("FLIGHT", 126, 194, 2);
         display.setTextColor(COLOR_TEXT, COLOR_CARD);
-        display.setTextSize(2);
         snprintf(buf, sizeof(buf), "%.0f", result.hurdle.flight_time_ms);
-        display.drawCentreString(buf, 126, 220, 1);
+        display.drawCentreString(buf, 126, 218, 4);
     }
 
     void UiManager::renderSprintResults(const ActivityOutput& result)
@@ -602,8 +669,10 @@ namespace vbt::ui
         char buf[36];
         display.setTextColor(COLOR_ACCENT, COLOR_BG);
         display.setTextSize(1);
-        snprintf(buf, sizeof(buf), "SPRINT %lu (%lu STEPS)", static_cast<unsigned long>(result.set_number), static_cast<unsigned long>(result.sprint.step_count));
-        display.drawCentreString(buf, SCREEN_W / 2, 10, 1);
+        snprintf(buf, sizeof(buf), "SPRINT %lu (%lu STEPS)",
+            static_cast<unsigned long>(result.set_number),
+            static_cast<unsigned long>(result.sprint.step_count));
+        display.drawCentreString(buf, SCREEN_W / 2, 6, 2);
 
         if (!result.sprint.valid || result.sprint.step_count == 0)
         {
@@ -612,81 +681,73 @@ namespace vbt::ui
                 display.fillRoundRect(8, 56, SCREEN_W - 16, 94, 8, COLOR_CARD);
                 display.setTextColor(COLOR_MUTED, COLOR_CARD);
                 display.setTextSize(1);
-                display.drawCentreString("GATE SPLIT (s)", SCREEN_W / 2, 66, 1);
+                display.drawCentreString("GATE SPLIT (s)", SCREEN_W / 2, 64, 2);
                 display.setTextColor(COLOR_GOOD, COLOR_CARD);
                 display.setTextSize(3);
                 snprintf(buf, sizeof(buf), "%.3f", result.gates.total_seconds);
-                display.drawCentreString(buf, SCREEN_W / 2, 92, 1);
+                display.drawCentreString(buf, SCREEN_W / 2, 94, 1);
                 return;
             }
             display.setTextColor(COLOR_WARN, COLOR_BG);
             display.setTextSize(2);
             display.drawCentreString("0 STEPS", SCREEN_W / 2, 100, 1);
             display.setTextSize(1);
-            display.drawCentreString("Min 4 sprint steps", SCREEN_W / 2, 140, 1);
+            display.drawCentreString("Min 4 steps", SCREEN_W / 2, 140, 2);
             return;
         }
 
         // Hero card: Mean GCT + Min GCT & Mean Flight
-        display.fillRoundRect(8, 26, SCREEN_W - 16, 84, 8, COLOR_CARD);
+        display.fillRoundRect(8, 26, SCREEN_W - 16, 86, 8, COLOR_CARD);
         display.setTextColor(COLOR_MUTED, COLOR_CARD);
         display.setTextSize(1);
-        display.drawCentreString("MEAN GCT (ms)", SCREEN_W / 2, 32, 1);
+        display.drawCentreString("MEAN GCT (ms)", SCREEN_W / 2, 30, 2);
         display.setTextColor(COLOR_GOOD, COLOR_CARD);
         display.setTextSize(3);
         snprintf(buf, sizeof(buf), "%.0f", result.sprint.mean_contact_time_ms);
-        display.drawCentreString(buf, SCREEN_W / 2, 50, 1);
+        display.drawCentreString(buf, SCREEN_W / 2, 52, 1);
         display.setTextColor(COLOR_TEXT, COLOR_CARD);
         display.setTextSize(1);
-        snprintf(buf, sizeof(buf), "MIN:%.0fms  FLT:%.0fms", result.sprint.min_contact_time_ms, result.sprint.mean_flight_time_ms);
-        display.drawCentreString(buf, SCREEN_W / 2, 92, 1);
+        snprintf(buf, sizeof(buf), "MIN:%.0f  FLT:%.0f",
+            result.sprint.min_contact_time_ms, result.sprint.mean_flight_time_ms);
+        display.drawCentreString(buf, SCREEN_W / 2, 90, 2);
 
-        // 2x2 mini-cards: Step Freq, Asymmetry, Drift, Last Step
+        // 2x2 mini-cards: Step Freq, Asymmetry, Drift, Gate / Last Step
         display.fillRoundRect(8, 120, 75, 62, 6, COLOR_CARD);
         display.setTextColor(COLOR_MUTED, COLOR_CARD);
-        display.setTextSize(1);
-        display.drawCentreString("FREQ (Hz)", 45, 128, 1);
+        display.drawCentreString("FREQ Hz", 45, 124, 2);
         display.setTextColor(COLOR_TEXT, COLOR_CARD);
-        display.setTextSize(2);
         snprintf(buf, sizeof(buf), "%.2f", result.sprint.step_frequency_hz);
-        display.drawCentreString(buf, 45, 150, 1);
+        display.drawCentreString(buf, 45, 148, 4);
 
         display.fillRoundRect(89, 120, 75, 62, 6, COLOR_CARD);
         display.setTextColor(COLOR_MUTED, COLOR_CARD);
-        display.setTextSize(1);
-        display.drawCentreString("ASYM (%)", 126, 128, 1);
+        display.drawCentreString("ASYM %", 126, 124, 2);
         display.setTextColor(result.sprint.odd_even_asymmetry_percent > 5.0f ? COLOR_WARN : COLOR_TEXT, COLOR_CARD);
-        display.setTextSize(2);
         snprintf(buf, sizeof(buf), "%.1f", result.sprint.odd_even_asymmetry_percent);
-        display.drawCentreString(buf, 126, 150, 1);
+        display.drawCentreString(buf, 126, 148, 4);
 
         display.fillRoundRect(8, 190, 75, 62, 6, COLOR_CARD);
         display.setTextColor(COLOR_MUTED, COLOR_CARD);
-        display.setTextSize(1);
-        display.drawCentreString("DRIFT ms", 45, 198, 1);
+        display.drawCentreString("DRIFT", 45, 194, 2);
         display.setTextColor(result.sprint.contact_drift_ms > 5.0f ? COLOR_WARN : COLOR_TEXT, COLOR_CARD);
-        display.setTextSize(2);
         snprintf(buf, sizeof(buf), "%+.0f", result.sprint.contact_drift_ms);
-        display.drawCentreString(buf, 45, 220, 1);
+        display.drawCentreString(buf, 45, 218, 4);
 
         display.fillRoundRect(89, 190, 75, 62, 6, COLOR_CARD);
         display.setTextColor(COLOR_MUTED, COLOR_CARD);
-        display.setTextSize(1);
         if (result.gates.count >= 2)
         {
-            display.drawCentreString("GATE (s)", 126, 198, 1);
+            display.drawCentreString("GATE s", 126, 194, 2);
             display.setTextColor(COLOR_GOOD, COLOR_CARD);
-            display.setTextSize(2);
             snprintf(buf, sizeof(buf), "%.2f", result.gates.total_seconds);
-            display.drawCentreString(buf, 126, 220, 1);
+            display.drawCentreString(buf, 126, 218, 4);
         }
         else
         {
-            display.drawCentreString("LAST ms", 126, 198, 1);
+            display.drawCentreString("LAST ms", 126, 194, 2);
             display.setTextColor(COLOR_TEXT, COLOR_CARD);
-            display.setTextSize(2);
             snprintf(buf, sizeof(buf), "%.0f", result.sprint.last_contact_time_ms);
-            display.drawCentreString(buf, 126, 220, 1);
+            display.drawCentreString(buf, 126, 218, 4);
         }
     }
 
@@ -698,7 +759,7 @@ namespace vbt::ui
         snprintf(buf, sizeof(buf), "BLOCK %lu (%lu STEPS)",
             static_cast<unsigned long>(result.set_number),
             static_cast<unsigned long>(result.block_start.step_count));
-        display.drawCentreString(buf, SCREEN_W / 2, 10, 1);
+        display.drawCentreString(buf, SCREEN_W / 2, 6, 2);
 
         if (!result.block_start.valid)
         {
@@ -706,57 +767,58 @@ namespace vbt::ui
             display.setTextSize(2);
             display.drawCentreString("NO START", SCREEN_W / 2, 100, 1);
             display.setTextSize(1);
-            display.drawCentreString("Hold SET 0.3s then go", SCREEN_W / 2, 140, 1);
+            display.drawCentreString("Hold SET 0.3s", SCREEN_W / 2, 140, 2);
             return;
         }
 
         // Hero card: 0 -> Finish gate time if gates triggered, else Peak Drive Accel
-        display.fillRoundRect(8, 26, SCREEN_W - 16, 84, 8, COLOR_CARD);
+        display.fillRoundRect(8, 26, SCREEN_W - 16, 86, 8, COLOR_CARD);
         display.setTextColor(COLOR_MUTED, COLOR_CARD);
         display.setTextSize(1);
         if (result.gates.count >= 2)
         {
-            display.drawCentreString("0 -> FINISH (s)", SCREEN_W / 2, 32, 1);
+            display.drawCentreString("0 -> FINISH (s)", SCREEN_W / 2, 30, 2);
             display.setTextColor(COLOR_GOOD, COLOR_CARD);
             display.setTextSize(3);
             snprintf(buf, sizeof(buf), "%.3f", result.gates.total_seconds);
-            display.drawCentreString(buf, SCREEN_W / 2, 50, 1);
+            display.drawCentreString(buf, SCREEN_W / 2, 52, 1);
             display.setTextColor(COLOR_TEXT, COLOR_CARD);
             display.setTextSize(1);
-            snprintf(buf, sizeof(buf), "DRIVE:%.1fm/s2 SET:%.0fd",
-                result.block_start.peak_drive_accel_mps2, result.block_start.set_pitch_deg);
-            display.drawCentreString(buf, SCREEN_W / 2, 92, 1);
+            snprintf(buf, sizeof(buf), "SR:%.1fHz DRV:%.1f",
+                result.block_start.stride_rate_hz, result.block_start.peak_drive_accel_mps2);
+            display.drawCentreString(buf, SCREEN_W / 2, 90, 2);
         }
         else
         {
-            display.drawCentreString("PEAK DRIVE (m/s2)", SCREEN_W / 2, 32, 1);
+            display.drawCentreString("PEAK DRIVE", SCREEN_W / 2, 30, 2);
             display.setTextColor(COLOR_GOOD, COLOR_CARD);
             display.setTextSize(3);
             snprintf(buf, sizeof(buf), "%.1f", result.block_start.peak_drive_accel_mps2);
-            display.drawCentreString(buf, SCREEN_W / 2, 50, 1);
+            display.drawCentreString(buf, SCREEN_W / 2, 52, 1);
             display.setTextColor(COLOR_TEXT, COLOR_CARD);
             display.setTextSize(1);
-            snprintf(buf, sizeof(buf), "SET ANGLE: %.0f deg", result.block_start.set_pitch_deg);
-            display.drawCentreString(buf, SCREEN_W / 2, 92, 1);
+            snprintf(buf, sizeof(buf), "SR:%.1fHz SET:%.0fd",
+                result.block_start.stride_rate_hz, result.block_start.set_pitch_deg);
+            display.drawCentreString(buf, SCREEN_W / 2, 90, 2);
         }
 
-        // First 8 steps breakdown (2 columns x 4 rows: S1..S8)
+        // First 16 steps breakdown (2 columns x 8 rows: S1..S16)
         const uint32_t steps = result.block_start.step_count < BlockStartMetrics::MAX_BLOCK_STEPS
             ? result.block_start.step_count
             : BlockStartMetrics::MAX_BLOCK_STEPS;
         display.setTextSize(1);
         for (uint32_t i = 0; i < steps; ++i)
         {
-            const int16_t col = (i % 2 == 0) ? 10 : 90;
-            const int16_t row = 122 + static_cast<int16_t>(i / 2) * 32;
+            const int16_t col = (i % 2 == 0) ? 4 : 88;
+            const int16_t row = 118 + static_cast<int16_t>(i / 2) * 24;
             display.setTextColor(COLOR_ACCENT, COLOR_BG);
             snprintf(buf, sizeof(buf), "S%lu:", static_cast<unsigned long>(i + 1));
-            display.drawString(buf, col, row);
+            display.drawString(buf, col, row, 2);
             display.setTextColor(COLOR_TEXT, COLOR_BG);
-            snprintf(buf, sizeof(buf), "%.0fms %.0fd",
+            snprintf(buf, sizeof(buf), "%.0f %.0fd",
                 result.block_start.step_contact_time_ms[i],
                 result.block_start.step_pitch_deg[i]);
-            display.drawString(buf, col + 20, row);
+            display.drawString(buf, col + 28, row, 2);
         }
     }
 }

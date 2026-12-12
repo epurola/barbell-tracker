@@ -23,13 +23,22 @@ namespace
 
     WebServer server(80);
 
+    void sendNoCacheHeaders()
+    {
+        server.sendHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+        server.sendHeader("Pragma", "no-cache");
+        server.sendHeader("Expires", "0");
+    }
+
     void handleRoot()
     {
+        sendNoCacheHeaders();
         server.send(200, "text/html", index_html_start);
     }
 
     void handleTracePage()
     {
+        sendNoCacheHeaders();
         server.send(200, "text/html", trace_html_start);
     }
 
@@ -38,12 +47,14 @@ namespace
         const auto& logger = vbt::runtime::traceLogger();
         if (!logger.isFrozen())
         {
+            sendNoCacheHeaders();
             server.send(409, "text/plain", "Recording in progress — stop set first");
             return;
         }
 
         const size_t total = logger.count();
 
+        sendNoCacheHeaders();
         server.setContentLength(CONTENT_LENGTH_UNKNOWN);
         server.send(200, "text/csv", "");
 
@@ -95,6 +106,11 @@ namespace
         else if (a == "next")    vbt::runtime::requestNextSet();
         else if (a == "idle")    vbt::runtime::requestModeSelect();
 
+        // Yield briefly so higher-priority processingTask executes the command and
+        // publishes ResultsReady before the browser's immediate /status poll arrives.
+        vTaskDelay(pdMS_TO_TICKS(10));
+
+        sendNoCacheHeaders();
         server.send(200, "text/plain", "OK");
     }
 
@@ -106,6 +122,10 @@ namespace
         JsonDocument doc;
         doc["state"] = static_cast<unsigned>(state);
         doc["mode"]  = static_cast<unsigned>(mode);
+        if (state == vbt::SessionState::Recording && vbt::runtime::gateReceiver().isRunning())
+        {
+            doc["liveGates"] = vbt::runtime::gateReceiver().liveCount();
+        }
 
         if (state == vbt::SessionState::ResultsReady)
         {
@@ -205,21 +225,24 @@ namespace
                     sprint["freq"]  = res.sprint.step_frequency_hz;
                     sprint["asym"]  = res.sprint.odd_even_asymmetry_percent;
                     sprint["drift"] = res.sprint.contact_drift_ms;
-                    sprint["last"]  = res.sprint.last_contact_time_ms;
-                    sprint["durS"]  = sprintDurS;
+                    sprint["last"]      = res.sprint.last_contact_time_ms;
+                    sprint["durS"]      = sprintDurS;
+                    sprint["fromStill"] = res.sprint.started_from_still;
                     break;
                 }
 
                 case vbt::ActivityMode::BlockStart:
                 {
                     JsonObject b = doc["block"].to<JsonObject>();
-                    b["valid"]    = res.block_start.valid;
-                    b["n"]        = res.block_start.step_count;
-                    b["peak"]     = res.block_start.peak_drive_accel_mps2;
-                    b["setPitch"] = res.block_start.set_pitch_deg;
+                    b["valid"]      = res.block_start.valid;
+                    b["n"]          = res.block_start.step_count;
+                    b["peak"]       = res.block_start.peak_drive_accel_mps2;
+                    b["setPitch"]   = res.block_start.set_pitch_deg;
+                    b["strideRate"] = res.block_start.stride_rate_hz;
 
-                    JsonArray gct = b["gct"].to<JsonArray>();
-                    JsonArray ang = b["ang"].to<JsonArray>();
+                    JsonArray gct  = b["gct"].to<JsonArray>();
+                    JsonArray ang  = b["ang"].to<JsonArray>();
+                    JsonArray rate = b["rate"].to<JsonArray>();
                     const uint32_t stepCount = res.block_start.step_count < vbt::BlockStartMetrics::MAX_BLOCK_STEPS
                         ? res.block_start.step_count
                         : vbt::BlockStartMetrics::MAX_BLOCK_STEPS;
@@ -227,6 +250,7 @@ namespace
                     {
                         gct.add(res.block_start.step_contact_time_ms[i]);
                         ang.add(res.block_start.step_pitch_deg[i]);
+                        rate.add(res.block_start.step_stride_rate_hz[i]);
                     }
                     break;
                 }
@@ -250,6 +274,7 @@ namespace
 
         String json;
         serializeJson(doc, json);
+        sendNoCacheHeaders();
         server.send(200, "application/json", json);
     }
 }
@@ -263,9 +288,11 @@ namespace vbt::ui
         WiFi.persistent(false);
         WiFi.mode(WIFI_OFF);
         delay(50);
-        WiFi.mode(vbt::runtime::gateReceiver().isRunning() ? WIFI_AP_STA : WIFI_AP);
+        // Always start in AP+STA so ESP-NOW timing gates can attach without switching Wi-Fi modes.
+        WiFi.mode(WIFI_AP_STA);
         delay(50);
         const bool apOk = WiFi.softAP(AP_SSID, AP_PASS, vbt::runtime::GateReceiver::WIFI_CHANNEL, 0, 4);
+        (void)apOk;
         WiFi.setTxPower(WIFI_POWER_15dBm);
         MDNS.begin(MDNS_HOST);
         MDNS.addService("http", "tcp", 80);
