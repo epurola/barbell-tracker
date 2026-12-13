@@ -22,7 +22,7 @@ namespace vbt::processing
         startSession(mode, true);
     }
 
-    void ImuPipeline::startSession(ActivityMode mode, bool recalibrate)
+    void ImuPipeline::startSession(ActivityMode mode, bool recalibrate, bool incrementSet)
     {
         ActivityAnalyzer* target = analyzerForMode(mode);
         const bool modeChanged = (target != activeAnalyzer_);
@@ -33,7 +33,7 @@ namespace vbt::processing
             activeAnalyzer_ = target;
             setNumber_ = 1;
         }
-        else if (!recalibrate)
+        else if (incrementSet || !recalibrate)
         {
             ++setNumber_;
         }
@@ -78,7 +78,32 @@ namespace vbt::processing
 
     void ImuPipeline::startNextSet()
     {
-        startSession(activeAnalyzer_->mode(), false);
+        startSession(activeAnalyzer_->mode(), true, true);
+    }
+
+    uint8_t ImuPipeline::liveCount() const
+    {
+        uint32_t count = 0;
+        switch (activeAnalyzer_->mode())
+        {
+            case ActivityMode::BarbellVbt:    count = lastCompletedActivity_.rep.rep_number; break;
+            case ActivityMode::StandingJump:  count = lastCompletedActivity_.jump.jump_number; break;
+            case ActivityMode::HurdleContact: count = lastCompletedActivity_.hurdle.contact_number; break;
+            case ActivityMode::SprintContact:
+            {
+                const uint32_t activeSteps = sprintAnalyzer_.currentStepCount();
+                count = (activeSteps > 0) ? activeSteps : lastCompletedActivity_.sprint.step_count;
+                break;
+            }
+            case ActivityMode::BlockStart:
+            {
+                const uint32_t activeSteps = blockStartAnalyzer_.capturedSteps();
+                count = (activeSteps > 0) ? activeSteps : lastCompletedActivity_.block_start.step_count;
+                break;
+            }
+            default: break;
+        }
+        return (count > 255u) ? static_cast<uint8_t>(255u) : static_cast<uint8_t>(count);
     }
 
     void ImuPipeline::stopSession(ActivityOutput& finalOutput)

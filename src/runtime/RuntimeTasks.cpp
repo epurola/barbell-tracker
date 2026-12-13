@@ -92,6 +92,8 @@ namespace
     std::atomic<uint8_t> requestedMode{static_cast<uint8_t>(vbt::ActivityMode::BarbellVbt)};
     std::atomic<uint8_t> currentMode{static_cast<uint8_t>(vbt::ActivityMode::BarbellVbt)};
     std::atomic<uint8_t> currentSessionState{static_cast<uint8_t>(vbt::SessionState::IdleModeSelect)};
+    std::atomic<uint32_t> currentSetNumber{0};
+    std::atomic<uint8_t> currentLiveCount{0};
     std::atomic<bool> effortInProgress{false};
 
     vbt::ui::UiManager uiManager{};
@@ -205,6 +207,8 @@ namespace
 
         currentMode.store(static_cast<uint8_t>(pipeline.mode()), std::memory_order_relaxed);
         currentSessionState.store(static_cast<uint8_t>(pipeline.sessionState()), std::memory_order_relaxed);
+        currentSetNumber.store(pipeline.setNumber(), std::memory_order_relaxed);
+        currentLiveCount.store(pipeline.liveCount(), std::memory_order_relaxed);
         effortInProgress.store(pipeline.isEffortInProgress(), std::memory_order_relaxed);
     }
 
@@ -297,6 +301,8 @@ namespace
                 }
 
                 currentSessionState.store( static_cast<uint8_t>(pipeline.sessionState()), std::memory_order_relaxed);
+                currentSetNumber.store(pipeline.setNumber(), std::memory_order_relaxed);
+                currentLiveCount.store(pipeline.liveCount(), std::memory_order_relaxed);
 
 #if VBT_DEBUG_SERIAL
                 const auto& counts = pipeline.counters();
@@ -467,6 +473,16 @@ namespace vbt::runtime
     vbt::SessionState activeSessionState()
     {
         return static_cast<vbt::SessionState>(currentSessionState.load(std::memory_order_relaxed));
+    }
+
+    uint32_t activeSetNumber()
+    {
+        return currentSetNumber.load(std::memory_order_relaxed);
+    }
+
+    uint8_t activeLiveCount()
+    {
+        return currentLiveCount.load(std::memory_order_relaxed);
     }
 
     bool isEffortInProgress()

@@ -79,11 +79,24 @@ namespace vbt::ui
         forceRedraw_ = true;
     }
 
+    void UiManager::startBleUI()
+    {
+        bleUi_.begin();
+        forceRedraw_ = true;
+    }
+
+    void UiManager::stopBleUI()
+    {
+        bleUi_.end();
+        forceRedraw_ = true;
+    }
+
     void UiManager::enterHeadlessMode()
     {
-        if (!webUi_.isRunning())
+        // Mainly runs headless BLE-only; only ensure BLE is active if both radios are off.
+        if (!bleUi_.isRunning() && !webUi_.isRunning())
         {
-            webUi_.begin();
+            bleUi_.begin();
         }
         headlessMode_ = true;
         display.fillScreen(TFT_BLACK);
@@ -113,9 +126,11 @@ namespace vbt::ui
             VBT_LOGLN("WARNING: AXS5106L touch attach failed (buttons still active)");
         }
 
-        display.fillScreen(COLOR_BG);
+        // Default to headless Bluetooth-only mode for Garmin watch control & max battery life.
+        // Press USR2 at any time to wake the screen and toggle Wi-Fi or use onboard UI.
+        bleUi_.begin();
+        enterHeadlessMode();
 
-        forceRedraw_ = true;
         return true;
     }
 
@@ -134,7 +149,7 @@ namespace vbt::ui
         switch (state)
         {
             case SessionState::IdleModeSelect:
-                if (isSettingsCard())
+                if (!headlessMode_ && isSettingsCard())
                 {
                     if (webUi_.isRunning()) stopWebUI();
                     else startWebUI();
@@ -239,8 +254,13 @@ namespace vbt::ui
             {
                 if (isSettingsCard())
                 {
-                    if (touchLastY_ >= 250) enterHeadlessMode();
-                    else if (touchLastY_ >= 190) handlePrimaryAction(state);
+                    if (touchLastY_ >= 256) enterHeadlessMode();
+                    else if (touchLastY_ >= 202) handlePrimaryAction(state);
+                    else if (touchLastY_ >= 152)
+                    {
+                        if (bleUi_.isRunning()) stopBleUI();
+                        else startBleUI();
+                    }
                 }
                 else if (touchLastY_ >= 210)
                 {
@@ -260,23 +280,29 @@ namespace vbt::ui
 
     void UiManager::update()
     {
+        // Consume remote Wi-Fi toggle commands sent from the Garmin watch on Core 0 uiTask.
+        const int wifiReq = bleUi_.consumeWifiToggleRequest();
+        if (wifiReq == 1)      stopWebUI();
+        else if (wifiReq == 2) startWebUI();
+
         webUi_.update();
+        bleUi_.update(webUi_.isRunning());
         pollButtons();
         const SessionState state = vbt::runtime::activeSessionState();
 
-        // In full Headless Mode, keep the screen & touch completely off (Phone Web UI + USR1/USR2 active).
+        // Keep selectedMode_ synced if a session was started remotely from BLE Watch or Phone Web UI.
+        if (state != SessionState::IdleModeSelect)
+        {
+            selectedMode_ = vbt::runtime::activeActivityMode();
+        }
+
+        // In full Headless Mode, keep the screen & touch completely off (BLE Watch + optional Wi-Fi + USR1/USR2 active).
         if (headlessMode_)
         {
             return;
         }
 
         pollTouch(state);
-
-        // Keep selectedMode_ synced if a session was started remotely from the Phone Web UI.
-        if (state != SessionState::IdleModeSelect)
-        {
-            selectedMode_ = vbt::runtime::activeActivityMode();
-        }
 
         // Clear screen & turn off backlight 800 ms after entering Recording so the green GO! flash is clearly visible first.
         if (state == SessionState::Recording && !recordingBlOff_ && (millis() - recordingStartedMs_ >= 800))
@@ -286,10 +312,21 @@ namespace vbt::ui
             recordingBlOff_ = true;
         }
 
-        if (!forceRedraw_ && state == lastRenderedState_ && selectedCard_ == lastRenderedCard_) return;
+        const bool bleRunning  = bleUi_.isRunning();
+        const bool bleLinked   = bleUi_.isClientConnected();
+        const bool wifiRunning = webUi_.isRunning();
+        const bool radioChanged = (state == SessionState::IdleModeSelect) &&
+            (bleRunning != lastRenderedBleRunning_ ||
+             bleLinked != lastRenderedBleLinked_ ||
+             wifiRunning != lastRenderedWifiRunning_);
+
+        if (!forceRedraw_ && !radioChanged && state == lastRenderedState_ && selectedCard_ == lastRenderedCard_) return;
         
         lastRenderedState_ = state;
         lastRenderedCard_ = selectedCard_;
+        lastRenderedBleRunning_ = bleRunning;
+        lastRenderedBleLinked_ = bleLinked;
+        lastRenderedWifiRunning_ = wifiRunning;
         forceRedraw_ = false;
         switch (state)
         {
@@ -335,12 +372,18 @@ namespace vbt::ui
         display.drawCentreString(modeTitle(selectedMode_), SCREEN_W / 2, 74, 4);
         display.setTextColor(COLOR_MUTED, COLOR_CARD);
         display.drawCentreString(modeSubtitle(selectedMode_), SCREEN_W / 2, 114, 2);
-        display.drawCentreString(modeMountHint(selectedMode_), SCREEN_W / 2, 142, 2);
+        display.drawCentreString(modeMountHint(selectedMode_), SCREEN_W / 2, 138, 2);
 
+        if (bleUi_.isRunning())
+        {
+            const bool linked = bleUi_.isClientConnected();
+            display.setTextColor(linked ? COLOR_GOOD : COLOR_ACCENT, COLOR_CARD);
+            display.drawCentreString(linked ? "BLE: LINKED" : "BLE: ADV", SCREEN_W / 2, 162, 2);
+        }
         if (webUi_.isRunning())
         {
             display.setTextColor(COLOR_GOOD, COLOR_CARD);
-            display.drawCentreString("WIFI: vbt.local", SCREEN_W / 2, 174, 2);
+            display.drawCentreString("WIFI: vbt.local", SCREEN_W / 2, 182, 2);
         }
 
         display.fillRoundRect(14, 224, SCREEN_W - 28, 68, 10, COLOR_START_BTN);
@@ -362,49 +405,66 @@ namespace vbt::ui
         }
 
         const bool wifiOn = webUi_.isRunning();
+        const bool bleOn  = bleUi_.isRunning();
+        const bool bleLinked = bleUi_.isClientConnected();
 
-        display.fillRoundRect(10, 30, SCREEN_W - 20, 152, 12, COLOR_CARD);
-        display.drawRoundRect(10, 30, SCREEN_W - 20, 152, 12, wifiOn ? COLOR_GOOD : COLOR_ACCENT);
+        display.fillRoundRect(10, 28, SCREEN_W - 20, 118, 12, COLOR_CARD);
+        display.drawRoundRect(10, 28, SCREEN_W - 20, 118, 12, (bleLinked || wifiOn) ? COLOR_GOOD : COLOR_ACCENT);
         display.setTextColor(COLOR_ACCENT, COLOR_CARD);
         display.setTextSize(1);
-        display.drawCentreString("< SWIPE / USR2 >", SCREEN_W / 2, 38, 2);
+        display.drawCentreString("< SWIPE / USR2 >", SCREEN_W / 2, 34, 2);
         display.setTextColor(COLOR_TEXT, COLOR_CARD);
-        display.drawCentreString("SETTINGS", SCREEN_W / 2, 62, 4);
+        display.drawCentreString("SETTINGS", SCREEN_W / 2, 52, 4);
 
-        if (wifiOn)
+        if (bleOn)
         {
-            display.setTextColor(COLOR_GOOD, COLOR_CARD);
-            display.drawCentreString("WEB UI: ON", SCREEN_W / 2, 94, 2);
-            display.setTextColor(COLOR_TEXT, COLOR_CARD);
-            display.drawCentreString("VBT-Tracker", SCREEN_W / 2, 118, 2);
-            display.drawCentreString("Pass: 12345678", SCREEN_W / 2, 138, 2);
-            display.setTextColor(COLOR_ACCENT, COLOR_CARD);
-            display.drawCentreString("http://vbt.local", SCREEN_W / 2, 158, 2);
+            display.setTextColor(bleLinked ? COLOR_GOOD : COLOR_ACCENT, COLOR_CARD);
+            display.drawCentreString(bleLinked ? "BLE: LINKED" : "BLE: ADV", SCREEN_W / 2, 82, 2);
         }
         else
         {
             display.setTextColor(COLOR_MUTED, COLOR_CARD);
-            display.drawCentreString("WEB UI: OFF", SCREEN_W / 2, 100, 2);
-            display.drawCentreString("Wi-Fi radio off", SCREEN_W / 2, 128, 2);
-            display.drawCentreString("Max battery life", SCREEN_W / 2, 152, 2);
+            display.drawCentreString("BLE: OFF", SCREEN_W / 2, 82, 2);
         }
 
-        // Button 1: Toggle Phone Wi-Fi
-        const uint16_t btnBg = wifiOn ? COLOR_STOP_BG : COLOR_START_BTN;
-        const uint16_t btnBorder = wifiOn ? COLOR_WARN : COLOR_GOOD;
-        display.fillRoundRect(14, 192, SCREEN_W - 28, 52, 10, btnBg);
-        display.drawRoundRect(14, 192, SCREEN_W - 28, 52, 10, btnBorder);
-        display.setTextColor(COLOR_TEXT, btnBg);
-        display.drawCentreString(wifiOn ? "TURN OFF" : "TURN ON", SCREEN_W / 2, 198, 4);
-        display.drawCentreString("WIFI (USR1)", SCREEN_W / 2, 224, 2);
+        if (wifiOn)
+        {
+            display.setTextColor(COLOR_GOOD, COLOR_CARD);
+            display.drawCentreString("VBT-Tracker 12345678", SCREEN_W / 2, 104, 1);
+            display.setTextColor(COLOR_ACCENT, COLOR_CARD);
+            display.drawCentreString("http://vbt.local", SCREEN_W / 2, 120, 2);
+        }
+        else
+        {
+            display.setTextColor(COLOR_MUTED, COLOR_CARD);
+            display.drawCentreString("WIFI: OFF (BT only)", SCREEN_W / 2, 112, 2);
+        }
 
-        // Button 2: Full Headless Mode (Screen OFF + Phone Wi-Fi ON)
-        display.fillRoundRect(14, 252, SCREEN_W - 28, 54, 10, COLOR_CARD);
-        display.drawRoundRect(14, 252, SCREEN_W - 28, 54, 10, COLOR_ACCENT);
+        // Button 1: Toggle BLE Watch Mode
+        const uint16_t bleBtnBg = bleOn ? COLOR_START_BTN : COLOR_CARD;
+        const uint16_t bleBtnBorder = bleOn ? COLOR_GOOD : COLOR_ACCENT;
+        display.fillRoundRect(14, 152, SCREEN_W - 28, 46, 10, bleBtnBg);
+        display.drawRoundRect(14, 152, SCREEN_W - 28, 46, 10, bleBtnBorder);
+        display.setTextColor(COLOR_TEXT, bleBtnBg);
+        display.drawCentreString(bleOn ? "BLE: ON" : "BLE: OFF", SCREEN_W / 2, 157, 4);
+        display.drawCentreString("GARMIN WATCH", SCREEN_W / 2, 181, 1);
+
+        // Button 2: Toggle Phone Wi-Fi Web UI (also USR1 on Settings card)
+        const uint16_t wifiBtnBg = wifiOn ? COLOR_STOP_BG : COLOR_START_BTN;
+        const uint16_t wifiBtnBorder = wifiOn ? COLOR_WARN : COLOR_GOOD;
+        display.fillRoundRect(14, 206, SCREEN_W - 28, 46, 10, wifiBtnBg);
+        display.drawRoundRect(14, 206, SCREEN_W - 28, 46, 10, wifiBtnBorder);
+        display.setTextColor(COLOR_TEXT, wifiBtnBg);
+        display.drawCentreString(wifiOn ? "WIFI OFF" : "WIFI ON", SCREEN_W / 2, 211, 4);
+        display.drawCentreString("TAP OR USR1", SCREEN_W / 2, 235, 1);
+
+        // Button 3: Headless Mode (Screen OFF; keeps BLE/Wi-Fi as configured)
+        display.fillRoundRect(14, 260, SCREEN_W - 28, 50, 10, COLOR_CARD);
+        display.drawRoundRect(14, 260, SCREEN_W - 28, 50, 10, COLOR_ACCENT);
         display.setTextColor(COLOR_ACCENT, COLOR_CARD);
-        display.drawCentreString("HEADLESS", SCREEN_W / 2, 258, 4);
+        display.drawCentreString("HEADLESS", SCREEN_W / 2, 265, 4);
         display.setTextColor(COLOR_MUTED, COLOR_CARD);
-        display.drawCentreString("SCREEN OFF + WIFI", SCREEN_W / 2, 286, 2);
+        display.drawCentreString("SCREEN OFF (USR2 WAKE)", SCREEN_W / 2, 293, 1);
     }
 
     void UiManager::renderCalibratingScreen()

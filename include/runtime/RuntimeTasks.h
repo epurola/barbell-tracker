@@ -15,7 +15,7 @@ namespace vbt::runtime
     // Start a session in `mode` (recalibrates for 1s when `recalibrate == true`).
     void requestStartSession(vbt::ActivityMode mode, bool recalibrate = true);
 
-    // Start the next set in the current mode without recalibrating gyro bias.
+    // Start the next set in the current mode (increments set number and runs 1s calibration).
     void requestNextSet();
 
     // Stop the active recording window and finalize the set/run results for display.
@@ -27,6 +27,8 @@ namespace vbt::runtime
     // State queries for the UI task:
     vbt::ActivityMode activeActivityMode();
     vbt::SessionState activeSessionState();
+    uint32_t activeSetNumber();
+    uint8_t activeLiveCount();
     bool isEffortInProgress();
 
     // Thread-safe copy of the latest completed set/activity result.

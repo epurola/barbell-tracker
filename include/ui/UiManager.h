@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <cstdint>
 #include "contracts/ModeTypes.h"
+#include "ui/BleWatchUi.h"
 #include "ui/HeadlessWebUi.h"
 
 #ifndef D15
@@ -47,6 +48,8 @@ namespace vbt::ui
 
             void startWebUI();
             void stopWebUI();
+            void startBleUI();
+            void stopBleUI();
             void enterHeadlessMode();
             void exitHeadlessMode();
             bool isSettingsCard() const { return selectedCard_ == SETTINGS_CARD_INDEX; }
@@ -56,6 +59,10 @@ namespace vbt::ui
             static constexpr int CARD_COUNT = MODE_COUNT + 1;
 
             HeadlessWebUi webUi_{};
+            BleWatchUi bleUi_{};
+            bool lastRenderedBleRunning_{false};
+            bool lastRenderedBleLinked_{false};
+            bool lastRenderedWifiRunning_{false};
             int selectedCard_{0};
             ActivityMode selectedMode_{ActivityMode::BarbellVbt};
             SessionState lastRenderedState_{SessionState::ResultsReady};
