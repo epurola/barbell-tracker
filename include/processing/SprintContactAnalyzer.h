@@ -24,6 +24,8 @@ namespace vbt::processing
         static constexpr uint64_t MAX_LPF_GAP_US = 50000;
 
         static constexpr float TOUCHDOWN_ONSET_ACCEL_MPS2 = 2.0f;
+        static constexpr float AERIAL_TOUCHDOWN_ONSET_RAW_MPS2 = -3.0f;
+        static constexpr float AERIAL_TOUCHDOWN_RESET_RAW_MPS2 = -5.0f;
         static constexpr float TOUCHDOWN_IMPACT_ACCEL_MPS2 = 14.0f;
         static constexpr float TOUCHDOWN_CONFIRM_FILT_MPS2 = 6.0f;
         static constexpr float PROPULSION_ACCEL_MPS2 = 3.0f;
@@ -33,7 +35,7 @@ namespace vbt::processing
 
         static constexpr uint64_t STILL_HOLD_DURATION_US = 300000;     // 300 ms stillness arms movement trigger
         static constexpr uint64_t MAX_LAUNCH_TO_STEP_US = 2500000;     // Max 2.5 s from launch to first sprint step
-        static constexpr uint64_t TOUCHDOWN_WINDOW_US = 50000;   // 50 ms max window from onset to impact confirm
+        static constexpr uint64_t TOUCHDOWN_WINDOW_US = 90000;   // 90 ms max window from onset to impact confirm
         static constexpr uint64_t TOEOFF_HOLD_US = 16000;        // 16 ms sustained drop below threshold
         static constexpr uint64_t MIN_CONTACT_TIME_US = 70000;   // 70 ms fastest realistic sprint contact
         static constexpr uint64_t MAX_CONTACT_TIME_US = 280000;  // 280 ms max sprint contact

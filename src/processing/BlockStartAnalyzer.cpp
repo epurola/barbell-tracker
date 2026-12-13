@@ -278,14 +278,14 @@ namespace vbt::processing
             return false;
         }
 
-        if (azFilt >= STEP_TOUCHDOWN_ONSET_MPS2)
+        if (sample.linear_acceleration_mps2.z >= STEP_TOUCHDOWN_ONSET_RAW_MPS2)
         {
             if (candidateTouchdownUs_ == 0)
             {
                 candidateTouchdownUs_ = sample.timestamp_us;
             }
         }
-        else if (azFilt < 0.0f)
+        else if (sample.linear_acceleration_mps2.z < STEP_TOUCHDOWN_RESET_RAW_MPS2)
         {
             candidateTouchdownUs_ = 0;
         }
@@ -295,7 +295,9 @@ namespace vbt::processing
         {
             const uint64_t actualTdUs = (candidateTouchdownUs_ != 0 &&
                                          candidateTouchdownUs_ >= stepToeoffTimestampUs_ &&
-                                         (candidateTouchdownUs_ - stepToeoffTimestampUs_) >= MIN_STEP_AERIAL_US)
+                                         (candidateTouchdownUs_ - stepToeoffTimestampUs_) >= MIN_STEP_AERIAL_US &&
+                                         sample.timestamp_us >= candidateTouchdownUs_ &&
+                                         (sample.timestamp_us - candidateTouchdownUs_) <= TOUCHDOWN_WINDOW_US)
                 ? candidateTouchdownUs_
                 : sample.timestamp_us;
             const float aerialMs = (actualTdUs >= stepToeoffTimestampUs_)

@@ -25,7 +25,8 @@ namespace vbt::processing
 
         static constexpr float BLOCK_CLEARANCE_ACCEL_MPS2 = 4.0f;
         static constexpr float BLOCK_DRIVE_CONFIRM_ACCEL_MPS2 = 15.0f;
-        static constexpr float STEP_TOUCHDOWN_ONSET_MPS2 = 2.0f;
+        static constexpr float STEP_TOUCHDOWN_ONSET_RAW_MPS2 = -3.0f;
+        static constexpr float STEP_TOUCHDOWN_RESET_RAW_MPS2 = -5.0f;
         static constexpr float STEP_TOUCHDOWN_ACCEL_MPS2 = 16.0f;
         static constexpr float STEP_TOUCHDOWN_CONFIRM_FILT_MPS2 = 6.0f;
         static constexpr float STEP_TOEOFF_ACCEL_MPS2 = -3.0f;
@@ -35,7 +36,7 @@ namespace vbt::processing
 
         static constexpr uint64_t SET_HOLD_DURATION_US = 300000;  // 300 ms stationary in blocks to lock set position
         static constexpr uint64_t SET_PITCH_WINDOW_US = 120000;   // 120 ms initial burst window for set projection angle
-        static constexpr uint64_t TOUCHDOWN_WINDOW_US = 50000;    // 50 ms max window from onset to impact confirm
+        static constexpr uint64_t TOUCHDOWN_WINDOW_US = 90000;    // 90 ms max window from onset to impact confirm
         static constexpr uint64_t TOEOFF_HOLD_US = 16000;         // 16 ms sustained drop below threshold
         static constexpr uint64_t MIN_BLOCK_PUSH_US = 180000;     // 180 ms min block clearance duration
         static constexpr uint64_t MIN_STEP_CONTACT_US = 70000;    // 70 ms min follow-up contact time

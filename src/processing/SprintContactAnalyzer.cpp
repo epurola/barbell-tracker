@@ -196,14 +196,14 @@ namespace vbt::processing
             return false;
         }
 
-        if (azFilt >= TOUCHDOWN_ONSET_ACCEL_MPS2)
+        if (azRaw >= AERIAL_TOUCHDOWN_ONSET_RAW_MPS2)
         {
             if (candidateTouchdownUs_ == 0)
             {
                 candidateTouchdownUs_ = timestampUs;
             }
         }
-        else if (azFilt < 0.0f)
+        else if (azRaw < AERIAL_TOUCHDOWN_RESET_RAW_MPS2)
         {
             candidateTouchdownUs_ = 0;
         }
@@ -212,7 +212,9 @@ namespace vbt::processing
         {
             const uint64_t actualTdUs = (candidateTouchdownUs_ != 0 &&
                                          candidateTouchdownUs_ >= toeoffTimestampUs_ &&
-                                         (candidateTouchdownUs_ - toeoffTimestampUs_) >= MIN_FLIGHT_TIME_US)
+                                         (candidateTouchdownUs_ - toeoffTimestampUs_) >= MIN_FLIGHT_TIME_US &&
+                                         timestampUs >= candidateTouchdownUs_ &&
+                                         (timestampUs - candidateTouchdownUs_) <= TOUCHDOWN_WINDOW_US)
                 ? candidateTouchdownUs_
                 : timestampUs;
             const float flightTimeMs = static_cast<float>(actualTdUs - toeoffTimestampUs_) / 1000.0f;
