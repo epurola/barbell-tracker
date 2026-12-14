@@ -36,6 +36,7 @@ namespace vbt::processing
         previousTimestampUs_ = 0;
         calmHoldSamples_ = 0;
         orientation_ = {};
+        gyroBiasIntegralRadps_ = {};
     }
 
     Quaternion OrientationEstimator::normalize(const Quaternion& q)
@@ -99,7 +100,14 @@ namespace vbt::processing
 
             if (intervalUs > MAX_SAMPLE_INTERVAL_US)
             {
-                orientation_ = initializeFromGravity(input.accelerometer_mps2);
+                // Only snap orientation from a single sample after a pause/gap if the sensor is calm.
+                const float gyroMagnitude = input.gyroscope_radps.magnitude();
+                if (accelMagnitude >= MIN_REINIT_GRAVITY_MPS2 &&
+                    accelMagnitude <= MAX_REINIT_GRAVITY_MPS2 &&
+                    gyroMagnitude <= MAX_REINIT_GYRO_RADPS)
+                {
+                    orientation_ = initializeFromGravity(input.accelerometer_mps2);
+                }
                 calmHoldSamples_ = 0;
             }
             else
@@ -122,14 +130,23 @@ namespace vbt::processing
                     calmHoldSamples_ = 0;
                 }
 
+                auto clampIntegral = [](float value) {
+                    if (value > MAX_GYRO_BIAS_INTEGRAL_RADPS) return MAX_GYRO_BIAS_INTEGRAL_RADPS;
+                    if (value < -MAX_GYRO_BIAS_INTEGRAL_RADPS) return -MAX_GYRO_BIAS_INTEGRAL_RADPS;
+                    return value;
+                };
+
                 if (calmHoldSamples_ >= CALM_HOLD_SAMPLES)
                 {
                     const Vector3 measuredUp = normalizeVector(input.accelerometer_mps2);
                     const Vector3 estimatedUp = expectedGravityBody(orientation_);
                     const Vector3 error = cross(measuredUp, estimatedUp);
-                    correctedGyro.x += ACCEL_CORRECTION_GAIN * error.x;
-                    correctedGyro.y += ACCEL_CORRECTION_GAIN * error.y;
-                    correctedGyro.z += ACCEL_CORRECTION_GAIN * error.z;
+                    gyroBiasIntegralRadps_.x = clampIntegral(gyroBiasIntegralRadps_.x + GYRO_BIAS_INTEGRAL_GAIN * error.x * dt);
+                    gyroBiasIntegralRadps_.y = clampIntegral(gyroBiasIntegralRadps_.y + GYRO_BIAS_INTEGRAL_GAIN * error.y * dt);
+                    gyroBiasIntegralRadps_.z = clampIntegral(gyroBiasIntegralRadps_.z + GYRO_BIAS_INTEGRAL_GAIN * error.z * dt);
+                    correctedGyro.x += ACCEL_CORRECTION_GAIN * error.x + gyroBiasIntegralRadps_.x;
+                    correctedGyro.y += ACCEL_CORRECTION_GAIN * error.y + gyroBiasIntegralRadps_.y;
+                    correctedGyro.z += ACCEL_CORRECTION_GAIN * error.z + gyroBiasIntegralRadps_.z;
                 }
                 else if (runningAccelGain_ > 0.0f)
                 {
@@ -147,9 +164,18 @@ namespace vbt::processing
                     };
                     const Vector3 estimatedUp = expectedGravityBody(orientation_);
                     const Vector3 error = cross(accelG, estimatedUp);
-                    correctedGyro.x += runningAccelGain_ * error.x;
-                    correctedGyro.y += runningAccelGain_ * error.y;
-                    correctedGyro.z += runningAccelGain_ * error.z;
+                    gyroBiasIntegralRadps_.x = clampIntegral(gyroBiasIntegralRadps_.x + GYRO_BIAS_INTEGRAL_GAIN * error.x * dt);
+                    gyroBiasIntegralRadps_.y = clampIntegral(gyroBiasIntegralRadps_.y + GYRO_BIAS_INTEGRAL_GAIN * error.y * dt);
+                    gyroBiasIntegralRadps_.z = clampIntegral(gyroBiasIntegralRadps_.z + GYRO_BIAS_INTEGRAL_GAIN * error.z * dt);
+                    correctedGyro.x += runningAccelGain_ * error.x + gyroBiasIntegralRadps_.x;
+                    correctedGyro.y += runningAccelGain_ * error.y + gyroBiasIntegralRadps_.y;
+                    correctedGyro.z += runningAccelGain_ * error.z + gyroBiasIntegralRadps_.z;
+                }
+                else
+                {
+                    correctedGyro.x += gyroBiasIntegralRadps_.x;
+                    correctedGyro.y += gyroBiasIntegralRadps_.y;
+                    correctedGyro.z += gyroBiasIntegralRadps_.z;
                 }
 
                 const Quaternion& q = orientation_;

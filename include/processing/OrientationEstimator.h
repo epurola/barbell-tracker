@@ -14,7 +14,12 @@ namespace vbt::processing
             static constexpr float MAX_CORRECTION_GYRO_RADPS = 0.8f;
             static constexpr uint32_t CALM_HOLD_SAMPLES = 25; // 50 ms continuous calm at 500 Hz
             static constexpr float ACCEL_CORRECTION_GAIN = 1.5f;
-            static constexpr float SPRINT_RUNNING_ACCEL_GAIN = 0.04f;
+            static constexpr float SPRINT_RUNNING_ACCEL_GAIN = 0.12f;
+            static constexpr float GYRO_BIAS_INTEGRAL_GAIN = 0.03f;
+            static constexpr float MAX_GYRO_BIAS_INTEGRAL_RADPS = 0.15f;
+            static constexpr float MIN_REINIT_GRAVITY_MPS2 = GRAVITY_MPS2 * 0.85f;
+            static constexpr float MAX_REINIT_GRAVITY_MPS2 = GRAVITY_MPS2 * 1.15f;
+            static constexpr float MAX_REINIT_GYRO_RADPS = 1.5f;
             static constexpr float MAX_RUNNING_ACCEL_G = 4.0f;
             static constexpr uint64_t MAX_SAMPLE_INTERVAL_US = 50000;
 
@@ -34,6 +39,7 @@ namespace vbt::processing
             uint32_t calmHoldSamples_{0};
             float runningAccelGain_{0.0f};
             Quaternion orientation_{};
+            Vector3 gyroBiasIntegralRadps_{};
             static Quaternion initializeFromGravity(const Vector3& accelerationMps2);
             static Quaternion normalize(const Quaternion& q);
             static Vector3 expectedGravityBody(const Quaternion& bodyToWorld);
