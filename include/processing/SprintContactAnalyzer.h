@@ -26,10 +26,13 @@ namespace vbt::processing
         static constexpr float TOUCHDOWN_ONSET_ACCEL_MPS2 = 2.0f;
         static constexpr float AERIAL_TOUCHDOWN_ONSET_RAW_MPS2 = -3.0f;
         static constexpr float AERIAL_TOUCHDOWN_RESET_RAW_MPS2 = -5.0f;
-        static constexpr float TOUCHDOWN_IMPACT_ACCEL_MPS2 = 14.0f;
+        static constexpr float TOUCHDOWN_IMPACT_ACCEL_MPS2 = 18.0f;
         static constexpr float TOUCHDOWN_CONFIRM_FILT_MPS2 = 6.0f;
         static constexpr float PROPULSION_ACCEL_MPS2 = 3.0f;
-        static constexpr float TOEOFF_FREEFALL_ACCEL_MPS2 = -3.0f;
+        static constexpr float TOEOFF_UNLOAD_FILT_MPS2 = -5.0f;
+        static constexpr float TOEOFF_UNLOAD_RAW_MPS2 = -9.0f;
+        static constexpr float TOEOFF_ABORT_RAW_MPS2 = -3.0f;
+        static constexpr float TOEOFF_REBOUND_DELTA_MPS2 = 2.0f;
         static constexpr float STILL_CALM_ACCEL_MPS2 = 1.2f;       // Calm hold before standing start
         static constexpr float LAUNCH_MOVEMENT_ACCEL_MPS2 = 4.0f;  // First explosive movement out of stillness
 
@@ -38,8 +41,8 @@ namespace vbt::processing
         static constexpr uint64_t TOUCHDOWN_WINDOW_US = 90000;   // 90 ms max window from onset to impact confirm
         static constexpr uint64_t TOEOFF_HOLD_US = 16000;        // 16 ms sustained drop below threshold
         static constexpr uint64_t MIN_CONTACT_TIME_US = 70000;   // 70 ms fastest realistic sprint contact
-        static constexpr uint64_t MAX_CONTACT_TIME_US = 280000;  // 280 ms max sprint contact
-        static constexpr uint64_t MIN_FLIGHT_TIME_US = 55000;    // 55 ms min aerial time between steps
+        static constexpr uint64_t MAX_CONTACT_TIME_US = 320000;  // 320 ms max sprint/tempo contact
+        static constexpr uint64_t MIN_FLIGHT_TIME_US = 80000;    // 80 ms min aerial time (blocks mid-flight rebound)
         static constexpr uint64_t MAX_FLIGHT_TIME_US = 320000;   // 320 ms max aerial time
         static constexpr uint64_t SPRINT_END_TIMEOUT_US = 600000; // 600 ms with no step ends the sprint bout
 
@@ -75,7 +78,9 @@ namespace vbt::processing
         uint64_t movementStartTimestampUs_{0};
 
         uint64_t candidateTouchdownUs_{0};
-        uint64_t toeoffHoldStartUs_{0};
+        bool inToeoffTrough_{false};
+        float toeoffTroughMinAz_{0.0f};
+        uint64_t toeoffTroughTimestampUs_{0};
 
         uint32_t stepCount_{0};
         uint32_t flightCount_{0};

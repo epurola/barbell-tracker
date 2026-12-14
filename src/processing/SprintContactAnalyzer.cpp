@@ -21,7 +21,9 @@ namespace vbt::processing
         startedFromStill_ = false;
         movementStartTimestampUs_ = 0;
         candidateTouchdownUs_ = 0;
-        toeoffHoldStartUs_ = 0;
+        inToeoffTrough_ = false;
+        toeoffTroughMinAz_ = 0.0f;
+        toeoffTroughTimestampUs_ = 0;
         stepCount_ = 0;
         flightCount_ = 0;
 
@@ -135,7 +137,9 @@ namespace vbt::processing
             lastStepEventTimestampUs_ = tdUs;
             sawPropulsion_ = (azRaw >= PROPULSION_ACCEL_MPS2);
             candidateTouchdownUs_ = 0;
-            toeoffHoldStartUs_ = 0;
+            inToeoffTrough_ = false;
+            toeoffTroughMinAz_ = 0.0f;
+            toeoffTroughTimestampUs_ = 0;
         }
     }
 
@@ -150,31 +154,52 @@ namespace vbt::processing
 
         if (azRaw >= PROPULSION_ACCEL_MPS2) sawPropulsion_ = true;
 
-        if (contactDuration >= MIN_CONTACT_TIME_US && sawPropulsion_ && azFilt <= TOEOFF_FREEFALL_ACCEL_MPS2)
+        if (contactDuration >= MIN_CONTACT_TIME_US && sawPropulsion_)
         {
-            if (toeoffHoldStartUs_ == 0)
+            if (!inToeoffTrough_)
             {
-                toeoffHoldStartUs_ = timestampUs;
+                if (azFilt <= TOEOFF_UNLOAD_FILT_MPS2 && azRaw <= TOEOFF_UNLOAD_RAW_MPS2)
+                {
+                    inToeoffTrough_ = true;
+                    toeoffTroughMinAz_ = azRaw;
+                    toeoffTroughTimestampUs_ = timestampUs;
+                }
             }
-
-            if ((timestampUs - toeoffHoldStartUs_) >= TOEOFF_HOLD_US)
+            else if (azRaw > TOEOFF_ABORT_RAW_MPS2)
             {
-                const uint64_t actualToeoffUs = toeoffHoldStartUs_;
-                const uint64_t confirmedContactUs = (actualToeoffUs >= touchdownTimestampUs_)
-                    ? (actualToeoffUs - touchdownTimestampUs_)
-                    : contactDuration;
+                // Mid-stance dip bounced back up; athlete is still on the ground.
+                inToeoffTrough_ = false;
+                toeoffTroughMinAz_ = 0.0f;
+                toeoffTroughTimestampUs_ = 0;
+            }
+            else if (azRaw < toeoffTroughMinAz_)
+            {
+                toeoffTroughMinAz_ = azRaw;
+                toeoffTroughTimestampUs_ = timestampUs;
+            }
+            else if (((azRaw >= (toeoffTroughMinAz_ + TOEOFF_REBOUND_DELTA_MPS2)) ||
+                      ((timestampUs - toeoffTroughTimestampUs_) >= TOEOFF_HOLD_US)) &&
+                     toeoffTroughTimestampUs_ >= touchdownTimestampUs_ &&
+                     (toeoffTroughTimestampUs_ - touchdownTimestampUs_) >= MIN_CONTACT_TIME_US)
+            {
+                const uint64_t actualToeoffUs = toeoffTroughTimestampUs_;
+                const uint64_t confirmedContactUs = actualToeoffUs - touchdownTimestampUs_;
                 const float contactTimeMs = static_cast<float>(confirmedContactUs) / 1000.0f;
                 recordCompletedContact(contactTimeMs);
                 phase_ = Phase::Aerial;
                 toeoffTimestampUs_ = actualToeoffUs;
                 lastStepEventTimestampUs_ = actualToeoffUs;
-                toeoffHoldStartUs_ = 0;
+                inToeoffTrough_ = false;
+                toeoffTroughMinAz_ = 0.0f;
+                toeoffTroughTimestampUs_ = 0;
                 candidateTouchdownUs_ = 0;
             }
         }
         else
         {
-            toeoffHoldStartUs_ = 0;
+            inToeoffTrough_ = false;
+            toeoffTroughMinAz_ = 0.0f;
+            toeoffTroughTimestampUs_ = 0;
         }
         
         return false; 
@@ -225,7 +250,9 @@ namespace vbt::processing
             lastStepEventTimestampUs_ = actualTdUs;
             sawPropulsion_ = true;
             candidateTouchdownUs_ = 0;
-            toeoffHoldStartUs_ = 0;
+            inToeoffTrough_ = false;
+            toeoffTroughMinAz_ = 0.0f;
+            toeoffTroughTimestampUs_ = 0;
         }
 
         return false;

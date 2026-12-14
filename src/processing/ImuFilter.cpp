@@ -61,8 +61,9 @@ namespace vbt::processing
                 const float rc = 1.0f / (TWO_PI * cutoffHz_);
                 const float alpha = dt / (rc + dt);
 
-                filteredAccelerometer_ = lowPass( filteredAccelerometer_, input.accelerometer_mps2, alpha);
-                filteredGyroscope_ = lowPass(filteredGyroscope_, input.gyroscope_radps, alpha);
+                filteredAccelerometer_ = lowPass(filteredAccelerometer_, input.accelerometer_mps2, alpha);
+                // Keep gyroscope unfiltered so fast hip rotations don't accumulate phase lag in orientation tracking.
+                filteredGyroscope_ = input.gyroscope_radps;
             }
 
             previousTimestampUs_ = input.timestamp_us;
