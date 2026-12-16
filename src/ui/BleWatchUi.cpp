@@ -63,30 +63,14 @@ namespace
             {
                 case vbt::ble::CMD_START_SESSION:
                     if (arg <= static_cast<uint8_t>(vbt::ActivityMode::BlockStart))
-                    {
                         vbt::runtime::requestStartSession(static_cast<vbt::ActivityMode>(arg), true);
-                    }
                     break;
-
-                case vbt::ble::CMD_STOP_SESSION:
-                    vbt::runtime::requestStopSession();
-                    break;
-
-                case vbt::ble::CMD_NEXT_SET:
-                    vbt::runtime::requestNextSet();
-                    break;
-
-                case vbt::ble::CMD_MODE_SELECT:
-                    vbt::runtime::requestModeSelect();
-                    break;
-
+                case vbt::ble::CMD_STOP_SESSION: vbt::runtime::requestStopSession(); break;
+                case vbt::ble::CMD_NEXT_SET: vbt::runtime::requestNextSet(); break;
+                case vbt::ble::CMD_MODE_SELECT: vbt::runtime::requestModeSelect(); break;
                 case vbt::ble::CMD_SYNC_STATUS:
-                    if (gHooks.syncRequested)
-                    {
-                        gHooks.syncRequested->store(true, std::memory_order_release);
-                    }
+                    if (gHooks.syncRequested) gHooks.syncRequested->store(true, std::memory_order_release);
                     break;
-
                 case vbt::ble::CMD_TOGGLE_WIFI:
                     if (gHooks.pendingWifiCmd)
                     {
@@ -94,7 +78,6 @@ namespace
                         else if (arg == 1) gHooks.pendingWifiCmd->store(2, std::memory_order_release);
                     }
                     break;
-
                 default:
                     break;
             }
@@ -162,19 +145,13 @@ namespace vbt::ui
 
         NimBLEService* service = gServer->createService(vbt::ble::SERVICE_UUID);
 
-        gCmdChar = service->createCharacteristic(
-            vbt::ble::CMD_CHAR_UUID,
-            NIMBLE_PROPERTY::WRITE);
+        gCmdChar = service->createCharacteristic(vbt::ble::CMD_CHAR_UUID, NIMBLE_PROPERTY::WRITE);
         gCmdChar->setCallbacks(&gCmdCallbacks);
 
-        gStatusChar = service->createCharacteristic(
-            vbt::ble::STATUS_CHAR_UUID,
-            NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
+        gStatusChar = service->createCharacteristic(vbt::ble::STATUS_CHAR_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
         gStatusChar->setCallbacks(&gStatusSubCallbacks);
 
-        gResultChar = service->createCharacteristic(
-            vbt::ble::RESULT_CHAR_UUID,
-            NIMBLE_PROPERTY::NOTIFY);
+        gResultChar = service->createCharacteristic(vbt::ble::RESULT_CHAR_UUID,NIMBLE_PROPERTY::NOTIFY);
         gResultChar->setCallbacks(&gResultSubCallbacks);
 
         // Seed initial 12-byte Status payload so an immediate GATT READ returns valid version=1 data.

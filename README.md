@@ -17,6 +17,10 @@ Embedded C++17 / PlatformIO firmware for an ESP32-S3 athletic performance tracke
 | **Block Start** | Lower Back / GPS Vest | **Movement-triggered `0 → Gate 1` / `0 → Finish` splits**, Peak Drive (`m/s²`), Set Angle (`°`), First 8 Steps GCT (`ms`) & Drive Angle (`°`) | Ready |
 
 > **Athlete & Graph Guide:** See [docs/METRICS_AND_GRAPHS.md](docs/METRICS_AND_GRAPHS.md) for a plain-English breakdown of every stat and what to look for on the `/trace` waveform chart in each mode.
+>
+> **State Machine Changelog:** See [docs/STATE_MACHINE_CHANGELOG.md](docs/STATE_MACHINE_CHANGELOG.md) for a full history of state-machine & sensor-fusion bugs found in training data and how each one was fixed.
+>
+> **Math Reference:** See [docs/MATH_REFERENCE.md](docs/MATH_REFERENCE.md) for a complete list of every math concept and formula used across the pipeline and all 5 training modes.
 
 ---
 

@@ -85,9 +85,5 @@ namespace vbt::ble
 
     // Encodes a full Result Stream (...0004) burst for `res` into `outFrames` (all frames <= 20 bytes).
     // Returns the number of frames written (always ending with 0x7F Result Commit when capacity permits).
-    size_t encodeResultFrames(
-        const vbt::ActivityOutput& res,
-        uint16_t resultSeq,
-        BleFrame* outFrames,
-        size_t maxFrames);
+    size_t encodeResultFrames(const vbt::ActivityOutput& res, uint16_t resultSeq, BleFrame* outFrames, size_t maxFrames);
 }

@@ -19,7 +19,7 @@ namespace vbt
             return x * x + y * y + z * z;
         }
 
-        constexpr float magnitude() const 
+        float magnitude() const
         {
             return std::sqrt(magnitudeSquared());
         }
