@@ -21,7 +21,6 @@ namespace vbt::ui
 
     private:
         void pollWifiToggleButton();
-        void updateStatusLed();
 
         static constexpr uint32_t DEBOUNCE_MS = 250;
 
