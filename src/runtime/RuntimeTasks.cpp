@@ -333,7 +333,7 @@ namespace
     }
 
     // Pinned to Core 0 (UI_CORE, Priority 2).
-    // Initializes the SPI display on Core 0 and handles touch/button UI updates.
+    // Runs headless Garmin BLE + Wi-Fi Web UI updates and BOOT button Wi-Fi toggle.
     void uiTask(void* /*parameter*/)
     {
         uiCore.store(xPortGetCoreID(), std::memory_order_relaxed);
