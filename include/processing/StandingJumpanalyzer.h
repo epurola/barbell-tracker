@@ -17,17 +17,17 @@ namespace vbt::processing
         };
 
         static constexpr float GRAVITY_MPS2 = 9.80665f;
-        static constexpr float DIP_START_VELOCITY_MPS = -0.15f;
+        static constexpr float DIP_START_ACCEL_MPS2 = -2.0f;
         static constexpr float PUSH_START_ACCEL_MPS2 = 3.0f;
         static constexpr float MIN_TAKEOFF_VELOCITY_MPS = 1.0f;
         static constexpr float TAKEOFF_FREEFALL_ACCEL_MPS2 = -7.5f;
-        static constexpr float LANDING_IMPACT_ACCEL_MPS2 = -5.0f;
+        static constexpr float FLIGHT_FREEFALL_ACCEL_MPS2 = -5.0f;
+        static constexpr float LANDING_IMPACT_ACCEL_MPS2 = 3.0f;
+        static constexpr float MIN_FREEFALL_FRACTION = 0.55f;
         static constexpr uint64_t MIN_FLIGHT_TIME_US = 200000;          // 200 ms (~4.9 cm)
         static constexpr uint64_t MAX_FLIGHT_TIME_US = 1200000;         // 1.2 s safety limit
         static constexpr uint64_t MAX_PROPULSION_DURATION_US = 2500000; // 2.5 s timeout
-        static constexpr float CALM_REARM_ACCEL_MPS2 = 0.80f;
-        static constexpr float CALM_REARM_VELOCITY_MPS = 0.35f;
-        static constexpr uint64_t CALM_REARM_HOLD_US = 400000;          // 400 ms calm standing fallback
+        static constexpr uint64_t LANDING_COOLDOWN_US = 150000;         // 150 ms post-landing shock settle
 
         ActivityMode mode() const override { return ActivityMode::StandingJump; }
         bool isEffortInProgress() const override { return phase_ != Phase::Idle; }
@@ -49,12 +49,16 @@ namespace vbt::processing
         bool HandleFlight(float az, uint64_t timestampUs, JumpMetrics& output);
 
         Phase phase_{Phase::Idle};
-        bool armed_{false};
-        uint64_t calmStartTimestampUs_{0};
+        uint64_t landingCooldownUntilUs_{0};
         uint32_t jumpCount_{0};
         float jumpHeightSumCm_{0.0f};
         uint64_t propulsionStartTimestampUs_{0};
         uint64_t takeoffTimestampUs_{0};
+        uint64_t lastFlightTimestampUs_{0};
+        uint64_t freefallDurationUs_{0};
+        float minPropulsionVelocityMps_{0.0f};
+        float peakPropulsionDeltaVMps_{0.0f};
+        float peakPropulsionAccelMps2_{0.0f};
         float peakVelocityMps_{0.0f};
         float takeoffVelocityMps_{0.0f};
         JumpMetrics lastCompletedJump_{};

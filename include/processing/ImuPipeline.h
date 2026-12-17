@@ -46,11 +46,11 @@ namespace vbt::processing
         // Starts a manual recording session in `mode`.
         // If `recalibrate` is true (or calibration has not completed yet), runs a 1-second
         // stationary calibration first (`SessionState::Calibrating` -> `SessionState::Recording`).
-        // If `recalibrate` is false and already calibrated (e.g. tapping `[ NEXT SET ]`),
-        // resets the analyzer for the next set and starts `SessionState::Recording` immediately.
-        void startSession(ActivityMode mode, bool recalibrate = true);
+        // If `incrementSet` is true (e.g. tapping `[ NEXT SET ]`), increments `setNumber_`
+        // while keeping the current mode.
+        void startSession(ActivityMode mode, bool recalibrate = true, bool incrementSet = false);
 
-        // Starts the next set in the current mode without recalibrating gyro bias.
+        // Starts the next set in the current mode, incrementing setNumber_ and recalibrating.
         void startNextSet();
 
         // Ends the current recording window, flushes any in-progress effort, and enters `ResultsReady`.
@@ -63,6 +63,7 @@ namespace vbt::processing
         ActivityMode mode() const { return activeAnalyzer_->mode(); }
         SessionState sessionState() const { return sessionState_; }
         uint32_t setNumber() const { return setNumber_; }
+        uint8_t liveCount() const;
         bool isEffortInProgress() const { return activeAnalyzer_->isEffortInProgress(); }
         uint8_t activePhaseCode() const { return activeAnalyzer_->phaseCode(); }
 

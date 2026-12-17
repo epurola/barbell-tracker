@@ -44,10 +44,6 @@ namespace vbt::processing
         Vector3 positionM_{};
 
         static bool isSampleQuiet(const Vector3& linearAccelerationMps2, const Vector3& gyroscopeRadps);
-        static Vector3 integrateTrapezoid(
-            const Vector3& accumulated,
-            const Vector3& previousRate,
-            const Vector3& currentRate,
-            float dt);
+        static Vector3 integrateTrapezoid(const Vector3& accumulated, const Vector3& previousRate, const Vector3& currentRate, float dt);
     };
 }

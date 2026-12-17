@@ -7,11 +7,7 @@ using namespace vbt::processing;
 
 namespace
 {
-    CalibratedImuSample makeSample(
-        uint32_t sequence,
-        uint64_t timestampUs,
-        float acceleration,
-        float gyro)
+    CalibratedImuSample makeSample(uint32_t sequence, uint64_t timestampUs, float acceleration, float gyro)
     {
         CalibratedImuSample sample{};
 
